@@ -3,12 +3,15 @@ package com.gasan.gosakino.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,239 +43,162 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlin.random.Random
 
 /**
- * Регистрация и вход на ТВ: имя, почта, пароль, код подтверждения,
- * а также вход по QR через бота @VideoSoboyBot (без печати почты пультом).
- * Чёрный фон, розовый акцент, стеклянная карточка с бликами.
- * Клавиатура телевизора открывается по OK на поле.
+ * Вход на ТВ одним экраном, без прокрутки и скрытых кнопок:
+ * слева сразу большой QR через бота, справа регистрация/вход.
+ * Чёрный фон, розовый только акцент. Размер рассчитан на ТВ 960x540dp,
+ * чтобы поля и кнопки «Продолжить»/«Войти» всегда были видны целиком.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun AuthGate(state: TvUiState, vm: TvViewModel) {
     var register by remember { mutableStateOf(true) }
-    var qrMode by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var qrConfirmCode by remember { mutableStateOf("") }
-    // Новый код по кнопке: сессия меняется — код и QR перегенерируются.
     var qrSession by remember { mutableIntStateOf(0) }
     val qrCode = remember(qrSession) { generateQrLoginCode() }
     val qrUrl = "https://t.me/VideoSoboyBot?start=gosakino_$qrCode"
     val codeStep = state.pendingLocalCode != null
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 48.dp),
-        verticalArrangement = Arrangement.Center,
+        Modifier.fillMaxSize().background(Color.Black)
+            .padding(horizontal = 40.dp, vertical = 20.dp),
     ) {
-        Text("GosaKino", color = Pink.Accent, style = MaterialTheme.typography.displayMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            when {
-                qrMode -> "Вход по QR через бота"
-                register -> "Создай аккаунт"
-                else -> "Войди в аккаунт"
-            },
-            style = MaterialTheme.typography.headlineLarge,
-        )
-        Spacer(Modifier.height(28.dp))
-        GlassSurface(
-            modifier = Modifier.width(if (qrMode) 1180.dp else 760.dp),
-            shape = RoundedCornerShape(32.dp),
-            glow = true,
-        ) {
-            Column(Modifier.padding(horizontal = 40.dp, vertical = 32.dp)) {
-                if (qrMode) {
-                    QrLoginContent(
-                        qrCode = qrCode,
-                        qrUrl = qrUrl,
-                        confirmCode = qrConfirmCode,
-                        onConfirmCodeChange = { qrConfirmCode = it },
-                    )
-                } else {
-                    if (register && !codeStep) {
-                        AuthField("Имя", name) { name = it }
-                        Spacer(Modifier.height(16.dp))
-                    }
-                    if (!codeStep) {
-                        AuthField("Почта", email) { email = it }
-                        Spacer(Modifier.height(16.dp))
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text("Пароль") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            colors = authColors(),
-                            modifier = Modifier.width(680.dp),
-                        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("GosaKino", color = Pink.Accent, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.width(18.dp))
+            Text(
+                if (register) "Регистрация" else "Вход",
+                color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            // QR сразу, большой, без отдельной кнопки режима.
+            Column(
+                Modifier.width(320.dp).fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF111111))
+                    .border(1.dp, Color(0xFF333333), RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val qrBitmap = remember(qrUrl) { runCatching { qrImageBitmap(qrUrl) }.getOrNull() }
+                Box(
+                    Modifier.size(248.dp).clip(RoundedCornerShape(14.dp))
+                        .background(Color.White).padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (qrBitmap != null) {
+                        Image(qrBitmap, "QR входа через бота @VideoSoboyBot", Modifier.fillMaxSize())
                     } else {
-                        Text(
-                            "Сервер почты не настроен, код для владельца: " +
-                                state.pendingLocalCode,
-                            color = Pink.AccentSoft,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        AuthField("Код, 6 цифр", code) { code = it }
+                        Text(qrUrl, color = Color.Black, fontSize = 13.sp)
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Код: $qrCode", color = Pink.Accent, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text(
+                    "Сканируй телефоном или скинь QR боту @VideoSoboyBot, нажми Start",
+                    color = Pink.Muted, fontSize = 14.sp, lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                AuthField("Код от бота", qrConfirmCode) { qrConfirmCode = it }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvButton("Подтвердить QR", onClick = { vm.confirmQrLogin(qrCode, qrConfirmCode) })
+                    TvButton("Новый QR", onClick = { qrSession++; qrConfirmCode = ""; vm.clearAuthError() })
+                }
+            }
+
+            // Регистрация / вход: поля компактные, кнопки всегда на экране.
+            Column(
+                Modifier.weight(1f).fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF111111))
+                    .border(1.dp, Color(0xFF333333), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvChip("Регистрация", selected = register, onClick = { register = true; vm.clearAuthError() })
+                    TvChip("Вход", selected = !register, onClick = { register = false; vm.clearAuthError() })
+                }
+                Spacer(Modifier.height(14.dp))
+                if (codeStep) {
+                    Text(
+                        "Сервер почты не настроен, код для владельца: ${state.pendingLocalCode}",
+                        color = Pink.AccentSoft, fontSize = 16.sp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AuthField("Код, 6 цифр", code) { code = it }
+                } else {
+                    if (register) {
+                        AuthField("Имя", name) { name = it }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    AuthField("Почта", email) { email = it }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Пароль") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        colors = authColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 state.authError?.let {
-                    Spacer(Modifier.height(14.dp))
-                    Text(it, color = Pink.Error, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = Pink.Error, fontSize = 15.sp, maxLines = 2)
                 }
-                Spacer(Modifier.height(26.dp))
-                if (qrMode) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TvButton(
-                            label = "Подтвердить",
-                            primary = true,
-                            autofocus = true,
-                            onClick = { vm.confirmQrLogin(qrCode, qrConfirmCode) },
-                        )
-                        TvButton(
-                            label = "Новый код",
-                            onClick = {
-                                qrSession++
-                                qrConfirmCode = ""
-                                vm.clearAuthError()
-                            },
-                        )
-                        TvButton(
-                            label = "Обычный вход",
-                            onClick = {
-                                qrMode = false
-                                vm.clearAuthError()
-                            },
-                        )
-                    }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TvButton(
-                            label = when {
-                                codeStep -> "Подтвердить код"
-                                register -> "Зарегистрироваться"
-                                else -> "Войти"
-                            },
-                            primary = true,
-                            autofocus = true,
-                            onClick = {
-                                when {
-                                    codeStep -> vm.verifyCode(code)
-                                    register -> vm.register(name, email, password)
-                                    else -> vm.login(email, password)
-                                }
-                            },
-                        )
-                        TvButton(
-                            label = if (register) "Уже есть аккаунт" else "Нет аккаунта",
-                            onClick = { register = !register },
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     TvButton(
-                        label = "Вход по QR через бота",
+                        label = if (codeStep) "Подтвердить код" else "Продолжить",
+                        primary = true,
+                        autofocus = true,
                         onClick = {
-                            qrMode = true
-                            vm.clearAuthError()
+                            when {
+                                codeStep -> vm.verifyCode(code)
+                                register -> vm.register(name, email, password)
+                                else -> vm.login(email, password)
+                            }
+                        },
+                    )
+                    TvButton(
+                        label = "Войти",
+                        onClick = {
+                            if (register && !codeStep) {
+                                register = false
+                                vm.clearAuthError()
+                            } else if (!codeStep) {
+                                vm.login(email, password)
+                            }
                         },
                     )
                 }
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "Первый аккаунт — владелец, остальные зрители. " +
-                "Прогресс у каждого свой.",
-            color = Pink.Muted, style = MaterialTheme.typography.bodyLarge,
-        )
-    }
-}
-
-/** QR слева, код и подсказка справа: сканировать с дивана удобнее, чем печатать. */
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun QrLoginContent(
-    qrCode: String,
-    qrUrl: String,
-    confirmCode: String,
-    onConfirmCodeChange: (String) -> Unit,
-) {
-    val qrBitmap = remember(qrUrl) { runCatching { qrImageBitmap(qrUrl) }.getOrNull() }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(300.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color.White)
-                .padding(18.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (qrBitmap != null) {
-                Image(
-                    bitmap = qrBitmap,
-                    contentDescription = "QR-код входа через бота @VideoSoboyBot",
-                    modifier = Modifier.fillMaxSize(),
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Первый аккаунт — владелец, остальные зрители.",
+                    color = Pink.Muted, fontSize = 13.sp,
                 )
-            } else {
-                // ZXing не смог — честно показываем ссылку текстом.
-                Text(qrUrl, color = Color.Black, style = MaterialTheme.typography.bodyMedium)
             }
-        }
-        Spacer(Modifier.width(40.dp))
-        Column(Modifier.width(700.dp)) {
-            Text(
-                "Код: $qrCode",
-                color = Pink.Accent,
-                fontSize = 44.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "Отсканируй QR телефоном или скинь этот QR боту @VideoSoboyBot, " +
-                    "нажми Start — бот синхронизирует вход и пришлёт код подтверждения. " +
-                    "Введи его ниже и нажми «Подтвердить».",
-                color = Pink.Muted,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                qrUrl,
-                color = Pink.AccentSoft,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Spacer(Modifier.height(22.dp))
-            AuthField(
-                label = "Код подтверждения от бота",
-                value = confirmCode,
-                widthDp = 560,
-                onChange = onConfirmCodeChange,
-            )
         }
     }
 }
 
-/** 6 символов без похожих друг на друга (0/O, 1/I/L): код читают с экрана ТВ. */
 private fun generateQrLoginCode(): String {
     val alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-    return buildString {
-        repeat(6) { append(alphabet[Random.nextInt(alphabet.length)]) }
-    }
+    return buildString { repeat(6) { append(alphabet[Random.nextInt(alphabet.length)]) } }
 }
 
-/** QR через ZXing в Bitmap: чёрные модули на белом, тихая зона — белый фон коробки. */
 private fun qrImageBitmap(content: String, sizePx: Int = 512): ImageBitmap {
     val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
     val pixels = IntArray(sizePx * sizePx)
-    for (y in 0 until sizePx) {
-        for (x in 0 until sizePx) {
-            pixels[y * sizePx + x] =
-                if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
-        }
+    for (y in 0 until sizePx) for (x in 0 until sizePx) {
+        pixels[y * sizePx + x] = if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
     }
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     bitmap.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
@@ -281,19 +207,14 @@ private fun qrImageBitmap(content: String, sizePx: Int = 512): ImageBitmap {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-internal fun AuthField(
-    label: String,
-    value: String,
-    widthDp: Int = 680,
-    onChange: (String) -> Unit,
-) {
+internal fun AuthField(label: String, value: String, widthDp: Int = 0, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = true,
         colors = authColors(),
-        modifier = Modifier.width(widthDp.dp),
+        modifier = if (widthDp > 0) Modifier.width(widthDp.dp) else Modifier.fillMaxWidth(),
     )
 }
 
@@ -301,8 +222,10 @@ internal fun AuthField(
 internal fun authColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = Pink.Text,
     unfocusedTextColor = Pink.Text,
+    focusedContainerColor = Color(0xFF1A1A1A),
+    unfocusedContainerColor = Color(0xFF1A1A1A),
     focusedBorderColor = Pink.Accent,
-    unfocusedBorderColor = Pink.Outline,
+    unfocusedBorderColor = Color(0xFF444444),
     focusedLabelColor = Pink.AccentSoft,
     unfocusedLabelColor = Pink.Muted,
     cursorColor = Pink.Accent,

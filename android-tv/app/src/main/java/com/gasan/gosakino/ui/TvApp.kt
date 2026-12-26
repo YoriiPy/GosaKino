@@ -860,7 +860,7 @@ private fun ProfileScreen(state: TvUiState, vm: TvViewModel) {
         }
         item {
             Text(
-                "GosaKino TV 1.1.0 · каталог: " +
+                "GosaKino TV 1.1.1 · каталог: " +
                     if (BuildConfig.CATALOG_URL.isBlank()) "сервер не задан, каталог пуст"
                     else BuildConfig.CATALOG_URL,
                 color = Pink.Muted,
