@@ -43,6 +43,7 @@ jobs:
 
       - name: Build (unsigned)
         run: |
+          set +e
           set -uo pipefail
           xcodebuild \
             -project GosaKino.xcodeproj \
@@ -61,18 +62,6 @@ jobs:
             echo "::error::xcodebuild failed, see issue"
             exit "$STATUS"
           fi
-
-      - name: Report failure as issue
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ ! -f errors.txt ]; then
-            { echo "failed before build step"; pwd; ls -la; ls -la GosaKino/Resources/Assets.xcassets/AppIcon.appiconset/ || true; xcodebuild -version || true; which xcodegen || true; ls -la *.xcodeproj || true; } > errors.txt
-          fi
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "IPA build failed $GITHUB_SHA" \
-            --body-file errors.txt || true
 
       - name: Package IPA
         run: |
@@ -105,3 +94,16 @@ jobs:
             || true
           gh release upload v1.0.0 build/GosaKino-1.0.0-unsigned.ipa \
             --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Report failure as issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f errors.txt ]; then
+            { echo "failed before build step"; pwd; ls -la; ls -la GosaKino/Resources/Assets.xcassets/AppIcon.appiconset/ || true; xcodebuild -version || true; which xcodegen || true; ls -la *.xcodeproj || true; } > errors.txt
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "IPA build failed $GITHUB_SHA" \
+            --body-file errors.txt || true
+
