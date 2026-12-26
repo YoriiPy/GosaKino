@@ -130,7 +130,8 @@ struct Season: Identifiable, Codable, Hashable {
         title = try c.decodeIfPresent(String.self, forKey: .title)
         let raw = try c.decodeIfPresent([Episode].self, forKey: .episodes) ?? []
         // Episode JSON may omit season; inject it from the parent season.
-        episodes = raw.map { var e = $0; if e.seasonNumber == 0 { e.seasonNumber = number }; return e }
+        let seasonNumber = number
+        episodes = raw.map { var e = $0; if e.seasonNumber == 0 { e.seasonNumber = seasonNumber }; return e }
     }
 }
 
