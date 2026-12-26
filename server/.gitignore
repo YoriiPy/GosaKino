@@ -1,0 +1,7 @@
+*.o
+serii-server
+serii-tests
+*.db
+*.db-wal
+*.db-shm
+.env

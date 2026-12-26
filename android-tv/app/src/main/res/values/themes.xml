@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GosaKino TV: чёрный фон, розовый акцент #E8A0E0, без экшен-бара. -->
+    <style name="Theme.GosaKinoTV" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:colorAccent">#E8A0E0</item>
+    </style>
+</resources>

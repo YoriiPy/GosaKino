@@ -1,0 +1,55 @@
+# GosaKino server: hard RAM ceiling 200M, swap absorbs the rest (slowly).
+# Install: cp deploy/gosakino.service /etc/systemd/system/
+#          useradd --system --home /var/lib/gosakino gosakino (or edit User=)
+#          install -m755 serii-server /opt/gosakino/serii-server
+#          cp config.example.env /etc/gosakino.env  # fill in, chmod 600
+#          systemctl daemon-reload && systemctl enable --now gosakino
+[Unit]
+Description=GosaKino (serii-server) home cinema + smart rules brain
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gosakino
+Group=gosakino
+WorkingDirectory=/opt/gosakino
+ExecStart=/opt/gosakino/serii-server
+EnvironmentFile=-/etc/gosakino.env
+Environment=SERII_DB=/var/lib/gosakino/serii.db
+# glibc malloc diet: fewer arenas, return freed pages sooner.
+Environment=MALLOC_ARENA_MAX=2
+Environment=MALLOC_TRIM_THRESHOLD_=65536
+Environment=MALLOC_MMAP_THRESHOLD_=65536
+StateDirectory=gosakino
+Restart=on-failure
+RestartSec=5
+
+# --- the 200 MB contract ---
+# MemoryMax=200M is the hard RAM ceiling (cgroup memory.max); swap is
+# separate and generous, so cold pages live in swap (slow, but almost
+# no RAM) instead of OOM-killing the service. MemoryHigh starts
+# reclaim/swap-out before the hard line. In code the resident set is
+# kept tiny anyway: SQLite page cache 2 MiB, no mmap, smart-brain
+# inputs/candidates/profile all capped (see src/smart.hpp).
+MemoryMax=200M
+MemoryHigh=160M
+MemorySwapMax=2G
+# Prefer swapping this service out over hotter neighbours.
+MemoryLow=32M
+CPUWeight=50
+IOWeight=50
+TasksMax=64
+LimitNOFILE=4096
+
+# Hardening (DB/state stays writable via StateDirectory).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

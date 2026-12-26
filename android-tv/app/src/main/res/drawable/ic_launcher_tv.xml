@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка GosaKino TV для API 21-25 (adaptive icon есть только с API 26). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+    <path
+        android:fillColor="#E8A0E0"
+        android:pathData="M42,32 L78,54 L42,76 Z" />
+</vector>

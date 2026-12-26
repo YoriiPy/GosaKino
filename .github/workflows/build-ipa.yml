@@ -1,0 +1,87 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Restore app icon (stored as base64 text)
+        run: |
+          set -euo pipefail
+          ICON=GosaKino/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          if [ ! -f "$ICON" ]; then
+            base64 -D -i "$ICON.b64" -o "$ICON"
+          fi
+          ls -lh "$ICON"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project GosaKino.xcodeproj \
+            -scheme GosaKino \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/GosaKino.app"
+          test -d "$APP_PATH"
+          rm -rf build/Payload build/GosaKino-1.0.0-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry GosaKino-1.0.0-unsigned.ipa Payload)
+          ls -lh build/GosaKino-1.0.0-unsigned.ipa
+          unzip -l build/GosaKino-1.0.0-unsigned.ipa | head -n 40
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GosaKino-1.0.0-unsigned-ipa
+          path: ios/build/GosaKino-1.0.0-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to release v1.0.0
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 --repo "$GITHUB_REPOSITORY" \
+            --title "GosaKino 1.0.0" \
+            --notes "TV APK + unsigned IPA (LiveContainer/AltStore/SideStore). Server: see README." \
+            || true
+          gh release upload v1.0.0 build/GosaKino-1.0.0-unsigned.ipa \
+            --repo "$GITHUB_REPOSITORY" --clobber
