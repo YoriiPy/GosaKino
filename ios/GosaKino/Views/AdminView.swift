@@ -104,7 +104,7 @@ struct AdminView: View {
                 }
                 ForEach(catalog.series) { series in
                     Chip(text: series.title,
-                         selected: existingShowID.map(String.init) == series.id) {
+                         selected: existingShowID.map { String($0) } == series.id) {
                         load(series)
                     }
                 }
