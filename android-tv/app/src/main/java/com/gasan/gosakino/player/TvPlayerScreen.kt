@@ -3,8 +3,17 @@ package com.gasan.gosakino.player
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,6 +142,10 @@ fun TvPlayerScreen(
     var tracks by remember { mutableStateOf<Tracks?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(PlayerMenu.NONE) }
+    // Последнее открытое меню: чтобы панель уезжала с содержимым,
+    // а не пустой, когда menu уже NONE.
+    var lastMenu by remember { mutableStateOf(PlayerMenu.SPEED) }
+    LaunchedEffect(menu) { if (menu != PlayerMenu.NONE) lastMenu = menu }
     var pickedSeason by remember(episode.id) { mutableIntStateOf(episode.season) }
     var hint by remember { mutableStateOf<String?>(null) }
     var interactionTick by remember { mutableIntStateOf(0) }
@@ -439,22 +452,36 @@ fun TvPlayerScreen(
                 PlayerView(ctx).apply {
                     this.player = player
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM // 16:9 на весь экран
+                    // 16:9 целиком, чёрные полосы, видео НЕ обрезается.
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    setBackgroundColor(android.graphics.Color.BLACK)
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (buffering && error == null) {
+        AnimatedVisibility(
+            visible = buffering && error == null,
+            enter = fadeIn(tween(250)) + scaleIn(tween(250), initialScale = 0.6f),
+            exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.7f),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Pink.Accent, modifier = Modifier.size(72.dp))
             }
         }
 
-        hint?.let { text ->
+        AnimatedVisibility(
+            visible = hint != null,
+            enter = fadeIn(tween(180)) + scaleIn(tween(220), initialScale = 0.7f),
+            exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.85f),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+          hint?.let { text ->
             GlassSurface(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier,
                 shape = RoundedCornerShape(50),
                 glow = true,
             ) {
@@ -464,11 +491,17 @@ fun TvPlayerScreen(
                     modifier = Modifier.padding(horizontal = 40.dp, vertical = 20.dp),
                 )
             }
+          }
         }
 
         AnimatedVisibility(
             visible = controlsVisible && !ended && error == null,
-            enter = fadeIn(), exit = fadeOut(),
+            enter = fadeIn(tween(300)) +
+                slideInVertically(tween(340)) { it / 10 } +
+                scaleIn(tween(340), initialScale = 0.97f),
+            exit = fadeOut(tween(260)) +
+                slideOutVertically(tween(260)) { it / 12 } +
+                scaleOut(tween(260), targetScale = 0.98f),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -599,9 +632,18 @@ fun TvPlayerScreen(
             }
         }
 
-        // Меню скорости / озвучки / качества справа — стеклянная панель.
-        if (menu != PlayerMenu.NONE) {
-            val menuTriple: Triple<String, List<String>, (Int) -> Unit> = when (menu) {
+        // Меню скорости / озвучки / качества / сезонов справа:
+        // выезжает справа с fade, уезжает обратно.
+        AnimatedVisibility(
+            visible = menu != PlayerMenu.NONE,
+            enter = fadeIn(tween(260)) +
+                slideInHorizontally(tween(340)) { it / 2 },
+            exit = fadeOut(tween(240)) +
+                slideOutHorizontally(tween(300)) { it / 2 },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val shownMenu = if (menu != PlayerMenu.NONE) menu else lastMenu
+            val menuTriple: Triple<String, List<String>, (Int) -> Unit> = when (shownMenu) {
                 PlayerMenu.SPEED -> Triple(
                     "Скорость",
                     listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).map { "${it}x" },
@@ -703,7 +745,12 @@ fun TvPlayerScreen(
         }
 
         // Конец серии: следующая сама через 10 секунд.
-        if (ended && error == null) {
+        AnimatedVisibility(
+            visible = ended && error == null,
+            enter = fadeIn(tween(320)) + scaleIn(tween(360), initialScale = 0.92f),
+            exit = fadeOut(tween(220)) + scaleOut(tween(220), targetScale = 0.96f),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)),
                 contentAlignment = Alignment.Center,
@@ -764,7 +811,13 @@ fun TvPlayerScreen(
         }
 
         // Ошибка потока: честно, с повтором.
-        error?.let { message ->
+        AnimatedVisibility(
+            visible = error != null,
+            enter = fadeIn(tween(300)) + scaleIn(tween(340), initialScale = 0.92f),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+          error?.let { message ->
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f)),
                 contentAlignment = Alignment.Center,
@@ -796,6 +849,7 @@ fun TvPlayerScreen(
                 }
                 }
             }
+          }
         }
     }
 }
@@ -813,6 +867,16 @@ private fun SeekBar(
     onTogglePlay: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = tween(450),
+        label = "seekFraction",
+    )
+    val barHeight by animateDpAsState(
+        targetValue = if (focused) 10.dp else 6.dp,
+        animationSpec = tween(220),
+        label = "seekHeight",
+    )
     TvFocusable(
         onClick = onTogglePlay,
         modifier = modifier
@@ -837,13 +901,13 @@ private fun SeekBar(
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
-                .height(if (focused) 10.dp else 6.dp)
+                .height(barHeight)
                 .clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.28f))
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .fillMaxWidth(animatedFraction)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(50))
                     .background(Pink.Accent)
@@ -853,7 +917,7 @@ private fun SeekBar(
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .fillMaxWidth(fraction.coerceIn(0.001f, 1f))
+                    .fillMaxWidth(animatedFraction.coerceIn(0.001f, 1f))
                     .padding(end = 0.dp)
             ) {
                 Box(

@@ -64,6 +64,10 @@ struct ScheduleView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 32)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82),
+                           value: selectedWeekday)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82),
+                           value: mineOnly)
             }
             .background(
                 ZStack {
@@ -131,7 +135,7 @@ struct ScheduleView: View {
                                 : .regular.interactive(),
                             in: RoundedRectangle(cornerRadius: 16))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel(weekdayName(weekday))
                 }
             }
@@ -163,7 +167,7 @@ struct ScheduleView: View {
                             SeriesRow(series: series,
                                       trailing: releaseLabel(series))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         bellButton(series)
                     }
                 }
@@ -197,7 +201,7 @@ struct ScheduleView: View {
                 .frame(width: 46, height: 46)
                 .glassCircle(active: store.isNotifyOn(series.id))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .accessibilityLabel("Уведомлять о новых сериях")
     }
 
@@ -229,7 +233,7 @@ struct ScheduleView: View {
                 SectionHeader(title: "Новое в каталоге")
                 ForEach(fresh) { series in
                     NavigationLink(value: series) { SeriesRow(series: series) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                 }
             }
         }

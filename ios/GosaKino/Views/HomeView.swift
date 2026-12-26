@@ -97,6 +97,7 @@ struct HomeView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: 520)
+            .animation(.easeInOut(duration: 0.45), value: heroIndex)
 
             HStack {
                 Wordmark()
@@ -186,7 +187,7 @@ struct HomeView: View {
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .glassPill()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             Button { store.toggleFavorite(series.id) } label: {
                 Image(systemName: store.isFavorite(series.id)
                       ? "heart.fill" : "heart")
@@ -196,7 +197,7 @@ struct HomeView: View {
                     .frame(width: 46, height: 46)
                     .glassCircle(active: store.isFavorite(series.id))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .accessibilityLabel("В избранное")
             Spacer()
         }
@@ -300,7 +301,7 @@ struct HomeView: View {
             }
             .frame(width: 248, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .contextMenu {
             Button(role: .destructive) {
                 store.clearProgress(episodeID: item.episode.id)
@@ -329,7 +330,7 @@ struct HomeView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.accentBright)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
             }
             .padding(.horizontal, 18)
@@ -337,7 +338,7 @@ struct HomeView: View {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(items) { series in
                         NavigationLink(value: series) { SeriesCard(series: series) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressableButtonStyle())
                     }
                 }
                 .padding(.horizontal, 18)

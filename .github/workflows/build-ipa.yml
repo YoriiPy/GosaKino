@@ -73,31 +73,31 @@ jobs:
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/GosaKino.app"
           test -d "$APP_PATH"
-          rm -rf build/Payload build/GosaKino-1.1.5-unsigned.ipa
+          rm -rf build/Payload build/GosaKino-1.1.6-unsigned.ipa
           mkdir -p build/Payload
           cp -R "$APP_PATH" build/Payload/
-          (cd build && zip -qry GosaKino-1.1.5-unsigned.ipa Payload)
-          ls -lh build/GosaKino-1.1.5-unsigned.ipa
-          unzip -l build/GosaKino-1.1.5-unsigned.ipa | head -n 40
+          (cd build && zip -qry GosaKino-1.1.6-unsigned.ipa Payload)
+          ls -lh build/GosaKino-1.1.6-unsigned.ipa
+          unzip -l build/GosaKino-1.1.6-unsigned.ipa | head -n 40
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GosaKino-1.1.5-unsigned-ipa
-          path: ios/build/GosaKino-1.1.5-unsigned.ipa
+          name: GosaKino-1.1.6-unsigned-ipa
+          path: ios/build/GosaKino-1.1.6-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish to release v1.1.5
+      - name: Publish to release v1.1.6
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.1.5 --repo "$GITHUB_REPOSITORY" \
-            --title "GosaKino 1.1.5" \
+          gh release create v1.1.6 --repo "$GITHUB_REPOSITORY" \
+            --title "GosaKino 1.1.6" \
             --notes "TV APK + unsigned IPA (LiveContainer/AltStore/SideStore). Server: see README." \
             || true
-          gh release upload v1.1.5 build/GosaKino-1.1.5-unsigned.ipa \
+          gh release upload v1.1.6 build/GosaKino-1.1.6-unsigned.ipa \
             --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Report failure as issue

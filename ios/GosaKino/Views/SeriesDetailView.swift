@@ -51,6 +51,10 @@ struct SeriesDetailView: View {
                 if !similar.isEmpty { similarRail }
             }
             .padding(.bottom, 36)
+            .animation(.spring(response: 0.45, dampingFraction: 0.82),
+                       value: seasonNumber)
+            .animation(.spring(response: 0.4, dampingFraction: 0.85),
+                       value: descriptionExpanded)
         }
         .background(AmbientBackground())
         .navigationBarTitleDisplayMode(.inline)
@@ -157,7 +161,7 @@ struct SeriesDetailView: View {
                             .padding(.horizontal, 14).padding(.vertical, 10)
                             .glassPill(active: true)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
                 WatchStatusMenu(series: series)
                 if let next = series.nextDate, series.isOngoing {
@@ -181,7 +185,7 @@ struct SeriesDetailView: View {
                 .frame(width: 52, height: 52)
                 .glassCircle(active: active)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(label)
     }
 
@@ -247,7 +251,7 @@ struct SeriesDetailView: View {
             }
             .font(.subheadline.weight(.bold))
             .foregroundStyle(Theme.accentBright)
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
         }
         .padding(.horizontal, 18)
     }
@@ -304,7 +308,7 @@ struct SeriesDetailView: View {
                         .frame(width: 42, height: 42)
                         .glassCircle(active: episodesReversed)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("Порядок серий")
             }
             .padding(.horizontal, 18)
@@ -403,7 +407,7 @@ struct SeriesDetailView: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             Spacer(minLength: 4)
             downloadButton(episode: episode, record: record)
         }
@@ -439,7 +443,7 @@ struct SeriesDetailView: View {
                 }
                 .frame(width: 36, height: 36)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .accessibilityLabel("Пауза загрузки")
         default:
             Button {
@@ -455,7 +459,7 @@ struct SeriesDetailView: View {
                     .frame(width: 40, height: 40)
                     .glassCircle()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .accessibilityLabel("Скачать для офлайна")
         }
     }
@@ -469,7 +473,7 @@ struct SeriesDetailView: View {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(similar) { item in
                         NavigationLink(value: item) { SeriesCard(series: item) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressableButtonStyle())
                     }
                 }
                 .padding(.horizontal, 18)

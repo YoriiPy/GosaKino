@@ -86,6 +86,12 @@ struct SearchView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 32)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82),
+                           value: query)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82),
+                           value: genre)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82),
+                           value: sort)
             }
             .background(
                 ZStack {
@@ -139,7 +145,7 @@ struct SearchView: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .accessibilityLabel("Фильтры")
         }
         .padding(.top, 10)
@@ -159,7 +165,7 @@ struct SearchView: View {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Theme.muted)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("Очистить поиск")
             }
         }
@@ -210,7 +216,7 @@ struct SearchView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .glassPill(active: true)
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
         }
     }
 
@@ -253,7 +259,7 @@ struct SearchView: View {
                         NavigationLink(value: series) {
                             SeriesCard(series: series, width: 158)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                     }
                 }
             }

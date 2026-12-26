@@ -90,7 +90,7 @@ fun DetailScreen(
     }
     BackHandler(enabled = editorOpen) { editorOpen = false }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().appearAnimation()) {
     LazyColumn(
         Modifier.fillMaxSize().background(Pink.Bg),
         contentPadding = PaddingValues(bottom = 56.dp),

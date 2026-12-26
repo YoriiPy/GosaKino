@@ -39,6 +39,8 @@ struct WatchingView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 32)
+                .animation(.spring(response: 0.45, dampingFraction: 0.82),
+                           value: selected)
             }
             .background(
                 ZStack {
@@ -130,7 +132,7 @@ struct WatchingView: View {
                             }
                             .frame(width: 220, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                     }
                 }
             }
@@ -168,7 +170,7 @@ struct WatchingView: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             Spacer(minLength: 4)
             VStack(spacing: 10) {
                 if let resume {
@@ -178,7 +180,7 @@ struct WatchingView: View {
                             .frame(width: 46, height: 46)
                             .glassCircle(active: true)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel("Смотреть \(resume.code)")
                 }
                 Menu {

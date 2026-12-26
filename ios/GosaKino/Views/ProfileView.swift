@@ -29,7 +29,7 @@ struct ProfileView: View {
                             .padding(.vertical, 14)
                             .glassPill()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     Text("GosaKino · твой личный кинотеатр")
                         .font(.caption).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
@@ -102,7 +102,7 @@ struct ProfileView: View {
                             .padding(.vertical, 5)
                             .glassPill(active: account.id == store.currentAccountID)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                     }
                 }
             .padding(.vertical, 4)
@@ -348,7 +348,7 @@ struct ProfileView: View {
             .padding(14)
             .glassCard(radius: 18)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 
     private var settingsLink: some View {
@@ -374,6 +374,6 @@ struct ProfileView: View {
             .padding(14)
             .glassCard(radius: 18)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 }

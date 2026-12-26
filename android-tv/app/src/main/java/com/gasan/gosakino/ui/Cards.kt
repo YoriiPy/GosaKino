@@ -18,7 +18,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +77,7 @@ fun WideCard(
     autofocus: Boolean = false,
     onFocused: (() -> Unit)? = null,
 ) {
-    Column(modifier.width(320.dp)) {
+    Column(modifier.width(320.dp).appearAnimation()) {
         TvFocusable(
             onClick = onClick,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
@@ -111,9 +114,14 @@ fun WideCard(
                         .height(5.dp)
                         .background(Color.Black.copy(alpha = 0.55f))
                 ) {
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = progressFraction.coerceIn(0f, 1f),
+                        animationSpec = tween(600),
+                        label = "cardProgress",
+                    )
                     Box(
                         Modifier
-                            .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
+                            .fillMaxWidth(animatedProgress)
                             .height(5.dp)
                             .background(Pink.Accent)
                     )
@@ -150,7 +158,7 @@ fun PosterCard(
     onFocused: (() -> Unit)? = null,
     widthDp: Int = 200,
 ) {
-    Column(modifier.width(widthDp.dp)) {
+    Column(modifier.width(widthDp.dp).appearAnimation()) {
         TvFocusable(
             onClick = onClick,
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
@@ -196,7 +204,7 @@ fun EpisodeCard(
     modifier: Modifier = Modifier,
     autofocus: Boolean = false,
 ) {
-    Column(modifier.width(300.dp)) {
+    Column(modifier.width(300.dp).appearAnimation()) {
         TvFocusable(
             onClick = onClick,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
@@ -243,9 +251,14 @@ fun EpisodeCard(
                         .height(5.dp)
                         .background(Color.Black.copy(alpha = 0.55f))
                 ) {
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = progressFraction.coerceIn(0f, 1f),
+                        animationSpec = tween(600),
+                        label = "cardProgress",
+                    )
                     Box(
                         Modifier
-                            .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
+                            .fillMaxWidth(animatedProgress)
                             .height(5.dp)
                             .background(Pink.Accent)
                     )

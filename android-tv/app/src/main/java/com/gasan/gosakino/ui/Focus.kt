@@ -1,5 +1,8 @@
 package com.gasan.gosakino.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
@@ -13,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +27,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +42,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import kotlinx.coroutines.launch
 
 /**
  * Единый фокус GosaKino TV — сердце управления с пульта.
@@ -62,13 +68,37 @@ fun TvFocusable(
     content: @Composable BoxScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Видимая анимация фокуса и нажатия OK поверх масштаба Surface:
+    // фокус — пружинный рост, OK — короткое сжатие до 0.93.
+    val focusScale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.93f
+            focused -> 1.035f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "tvFocusableScale",
+    )
     val requester = remember { FocusRequester() }
     if (autofocus) {
         LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
     }
     Surface(
-        onClick = onClick,
+        onClick = {
+            scope.launch {
+                pressed = true
+                kotlinx.coroutines.delay(130)
+                pressed = false
+            }
+            onClick()
+        },
         modifier = modifier
+            .graphicsLayer { scaleX = focusScale; scaleY = focusScale }
             .then(if (autofocus) Modifier.focusRequester(requester) else Modifier)
             .onFocusChanged { state ->
                 focused = state.isFocused

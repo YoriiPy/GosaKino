@@ -2,8 +2,13 @@ package com.gasan.gosakino.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -139,7 +144,21 @@ fun TvApp(vm: TvViewModel = viewModel()) {
                             onTab = { route = Route.Main(it) },
                         )
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            when (r.tab) {
+                          AnimatedContent(
+                            targetState = r.tab,
+                            transitionSpec = {
+                                (fadeIn(tween(320)) +
+                                    slideInHorizontally(tween(320)) { it / 14 } +
+                                    scaleIn(tween(320), initialScale = 0.985f))
+                                    .togetherWith(
+                                        fadeOut(tween(220)) +
+                                            slideOutHorizontally(tween(220)) { -it / 18 } +
+                                            scaleOut(tween(220), targetScale = 0.99f)
+                                    )
+                            },
+                            label = "tvTab",
+                          ) { tab ->
+                            when (tab) {
                                 TvTab.HOME -> HomeScreen(
                                     state = state,
                                     vm = vm,
@@ -155,6 +174,7 @@ fun TvApp(vm: TvViewModel = viewModel()) {
                                 )
                                 TvTab.PROFILE -> ProfileScreen(state, vm)
                             }
+                          }
                         }
                     }
                 }
@@ -424,7 +444,10 @@ private fun Hero(
     Box(Modifier.fillMaxWidth().height(500.dp)) {
         AnimatedContent(
             targetState = series,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                (fadeIn(tween(450)) + scaleIn(tween(450), initialScale = 1.04f))
+                    .togetherWith(fadeOut(tween(350)) + scaleOut(tween(350), targetScale = 0.99f))
+            },
             label = "hero",
         ) { current ->
             PosterArt(current, Modifier.fillMaxSize(), wide = true, cornerDp = 0)

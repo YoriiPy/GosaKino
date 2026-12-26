@@ -3,6 +3,7 @@ package com.gasan.gosakino.ui
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -82,6 +85,30 @@ fun <T> liquidSpring() = spring<T>(
     dampingRatio = Spring.DampingRatioMediumBouncy,
     stiffness = Spring.StiffnessMediumLow,
 )
+
+/**
+ * Появление элемента (1.1.6): fade + подъём снизу + масштаб 0.94→1
+ * пружиной. Карточки, панели, меню — всё входит с движением,
+ * а не вспыхивает мгновенно.
+ */
+@Composable
+fun Modifier.appearAnimation(delayMs: Int = 0): Modifier {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (delayMs > 0) kotlinx.coroutines.delay(delayMs.toLong())
+        progress.animateTo(
+            1f,
+            spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        )
+    }
+    val p = progress.value
+    return this.graphicsLayer {
+        alpha = p.coerceIn(0f, 1f)
+        scaleX = 0.94f + 0.06f * p
+        scaleY = 0.94f + 0.06f * p
+        translationY = (1f - p) * 36f
+    }
+}
 
 /** Насколько стеклянный элемент: панели и кнопки — FULL, постеры — SUBTLE. */
 enum class GlassStyle { NONE, SUBTLE, FULL }
@@ -179,6 +206,7 @@ fun GlassSurface(
 ) {
     Box(
         modifier
+            .appearAnimation()
             .shadow(
                 elevation = if (glow) 30.dp else 18.dp,
                 shape = shape,

@@ -41,18 +41,30 @@ struct RootView: View {
     @State private var searchGenre: String?
 
     var body: some View {
+        ZStack {
         if !store.isLoggedIn {
             AuthView()
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
         } else {
         TabView(selection: $tab) {
             Tab("Главная", systemImage: "house.fill", value: AppTab.home) {
                 HomeView(
                     onGenre: { genre in
                         searchGenre = genre
-                        tab = .search
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                            tab = .search
+                        }
                     },
-                    onOpenSchedule: { tab = .schedule },
-                    onOpenWatching: { tab = .watching }
+                    onOpenSchedule: {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                            tab = .schedule
+                        }
+                    },
+                    onOpenWatching: {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                            tab = .watching
+                        }
+                    }
                 )
             }
             Tab("Поиск", systemImage: "magnifyingglass", value: AppTab.search) {
@@ -71,7 +83,12 @@ struct RootView: View {
             }
         }
         .background(AmbientBackground())
+        .transition(.opacity.combined(with: .scale(scale: 1.03)))
         }
+        }
+        .animation(.spring(response: 0.5, dampingFraction: 0.82),
+                   value: store.isLoggedIn)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: tab)
     }
 }
 

@@ -40,6 +40,42 @@ enum Theme {
     }
 }
 
+// MARK: - Animations (1.1.6: visible everywhere, not just hero)
+
+/// Button press: quick spring shrink to 0.92 + fade. Replaces `.plain`
+/// on cards, chips and player controls so every tap is felt.
+struct PressableButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
+            .opacity(configuration.isPressed ? 0.82 : 1.0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.62),
+                       value: configuration.isPressed)
+    }
+}
+
+/// Card entrance: fade + rise 22pt + scale from 0.94, springy.
+struct CardAppear: ViewModifier {
+    var delay: Double = 0
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(shown ? 1 : 0.94)
+            .offset(y: shown ? 0 : 22)
+            .onAppear {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.78)
+                    .delay(delay)) { shown = true }
+            }
+    }
+}
+
+extension View {
+    func cardAppear(delay: Double = 0) -> some View {
+        modifier(CardAppear(delay: delay))
+    }
+}
+
 // MARK: - Liquid Glass helpers
 
 extension View {
@@ -148,6 +184,7 @@ struct PosterView: View {
                     switch phase {
                     case .success(let image):
                         image.resizable().scaledToFill()
+                            .transition(.opacity)
                     default:
                         placeholder
                     }
@@ -222,6 +259,8 @@ struct ProgressBar: View {
                 Capsule().fill(.white.opacity(0.18))
                 Capsule().fill(Theme.accentGradient)
                     .frame(width: geo.size.width * min(max(fraction, 0), 1))
+                    .animation(.spring(response: 0.45, dampingFraction: 0.85),
+                               value: fraction)
             }
         }
         .frame(height: height)
@@ -243,8 +282,10 @@ struct Chip: View {
             .foregroundStyle(selected ? .white : Theme.text.opacity(0.9))
             .padding(.horizontal, 15).padding(.vertical, 9)
             .glassPill(active: selected)
+            .animation(.spring(response: 0.35, dampingFraction: 0.7),
+                       value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 }
 
@@ -375,6 +416,7 @@ struct SeriesCard: View {
             .lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
+        .cardAppear()
     }
 }
 
@@ -417,6 +459,7 @@ struct SeriesRow: View {
         }
         .padding(10)
         .glassCard(radius: 16)
+        .cardAppear()
     }
 
     private var metaLine: String {

@@ -123,7 +123,7 @@ struct PlayerLayerView: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerUIView {
         let view = PlayerUIView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspectFill // 16:9 на весь экран, без огромных полос
+        view.playerLayer.videoGravity = .resizeAspect // 16:9 целиком, чёрные полосы, видео НЕ обрезается
         view.backgroundColor = .black
         DispatchQueue.main.async { onLayerReady(view.playerLayer) }
         return view
@@ -390,10 +390,12 @@ struct PlayerView: View {
                         .padding(.horizontal, 24)
                         .padding(.bottom, showControls ? 150 : 36)
                 }
+                .transition(.opacity.combined(with: .offset(y: 14)))
             }
 
             if model.isBuffering && model.errorText == nil {
                 ProgressView().tint(Theme.accent).scaleEffect(1.4)
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
             }
 
             if let error = model.errorText {
@@ -407,10 +409,20 @@ struct PlayerView: View {
                         .buttonStyle(.borderedProminent).tint(Theme.accent)
                 }
                 .padding(28)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
             } else if showControls {
                 controls
+                    .transition(.opacity
+                        .combined(with: .scale(scale: 0.96))
+                        .combined(with: .offset(y: 18)))
             }
         }
+        .animation(.spring(response: 0.42, dampingFraction: 0.8),
+                   value: showControls)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8),
+                   value: openPanel)
+        .animation(.easeInOut(duration: 0.25), value: model.isBuffering)
+        .animation(.easeInOut(duration: 0.25), value: model.currentCueText)
         .statusBarHidden(true)
         .onTapGesture { toggleControls() }
         .onAppear { start(episode: initialEpisode, localURL: initialLocalURL) }
@@ -444,13 +456,22 @@ struct PlayerView: View {
     }
 
     private func toggleControls() {
-        if openPanel != nil { openPanel = nil; scheduleHide(); return }
-        withAnimation { showControls.toggle() }
+        if openPanel != nil {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                openPanel = nil
+            }
+            scheduleHide(); return
+        }
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+            showControls.toggle()
+        }
         if showControls { scheduleHide() }
     }
 
     private func togglePanel(_ panel: PlayerPanel) {
-        openPanel = openPanel == panel ? nil : panel
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+            openPanel = openPanel == panel ? nil : panel
+        }
         // While a panel is open the controls must not auto-hide:
         // that timer was closing/pulsating the old speed menu.
         if openPanel != nil { hideTask?.cancel() } else { scheduleHide() }
@@ -461,7 +482,10 @@ struct PlayerView: View {
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             if !Task.isCancelled {
-                withAnimation { showControls = false }
+                withAnimation(.easeInOut(duration: 0.38)) {
+                    showControls = false
+                    openPanel = nil
+                }
             }
         }
     }
@@ -475,7 +499,7 @@ struct PlayerView: View {
                         .frame(width: 40, height: 40)
                         .glassCircle()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(series.title).font(.headline).foregroundStyle(.white).lineLimit(1)
                     Text("\(episode.code) · \(episode.title)")
@@ -492,7 +516,7 @@ struct PlayerView: View {
                             .frame(width: 40, height: 40)
                             .glassCircle(active: model.pipActive)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel("Картинка в картинке")
                 }
             }
@@ -508,23 +532,27 @@ struct PlayerView: View {
                             .frame(width: 54, height: 54)
                             .glassCircle()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     Button { model.togglePlay() } label: {
                         Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                            .contentTransition(.symbolEffect(.replace))
                             .font(.system(size: 34, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 72, height: 72)
                             .glassCircle(active: true)
+                            .scaleEffect(model.isPlaying ? 1.0 : 1.08)
+                            .animation(.spring(response: 0.35, dampingFraction: 0.6),
+                                       value: model.isPlaying)
                             .shadow(color: Theme.accent.opacity(0.55), radius: 18)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     Button { model.skip(10) } label: {
                         Image(systemName: "goforward.10")
                             .font(.title2).foregroundStyle(.white)
                             .frame(width: 54, height: 54)
                             .glassCircle()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
             }
 
             Spacer()
@@ -535,6 +563,10 @@ struct PlayerView: View {
                     .background(Color.black.opacity(0.45),
                                 in: RoundedRectangle(cornerRadius: 18))
                     .padding(.horizontal)
+                    .id(openPanel)
+                    .transition(.move(edge: .bottom)
+                        .combined(with: .opacity)
+                        .combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
 
             VStack(spacing: 10) {
@@ -609,7 +641,7 @@ struct PlayerView: View {
                 .padding(.horizontal, 9).padding(.vertical, 7)
                 .glassPill(active: openPanel == panel)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 
     private var speedMenu: some View {
@@ -646,7 +678,10 @@ struct PlayerView: View {
                     ForEach(seasons) { item in
                         choice(item.displayTitle,
                                selected: item.number == season?.number) {
-                            pickedSeason = item.number
+                            withAnimation(.spring(response: 0.4,
+                                                  dampingFraction: 0.8)) {
+                                pickedSeason = item.number
+                            }
                         }
                     }
                 }
@@ -658,7 +693,9 @@ struct PlayerView: View {
                         choice("Серия \(item.number)",
                                selected: item.id == episode.id) {
                             model.saveProgress()
-                            openPanel = nil
+                            withAnimation(.easeInOut(duration: 0.3)) {
+                                openPanel = nil
+                            }
                             start(episode: item, localURL: nil)
                         }
                     }
@@ -762,7 +799,7 @@ struct PlayerView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .glassPill(active: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 
     private func panelNote(_ text: String) -> some View {
