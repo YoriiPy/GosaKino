@@ -14,6 +14,7 @@ final class DownloadService: NSObject, ObservableObject {
     @Published private(set) var records: [String: DownloadRecord] = [:] // episodeID -> record
 
     private var session: AVAssetDownloadURLSession!
+    private var plainSession: URLSession!
     private var tasks: [Int: String] = [:] // taskIdentifier -> episodeID
 
     override init() {
@@ -25,6 +26,10 @@ final class DownloadService: NSObject, ObservableObject {
         session = AVAssetDownloadURLSession(configuration: config,
                                             assetDownloadDelegate: self,
                                             delegateQueue: nil)
+        let plainConfig = URLSessionConfiguration.background(
+            withIdentifier: "com.gasan.gosakino.downloads.plain")
+        plainConfig.sessionSendsLaunchEvents = true
+        plainSession = URLSession(configuration: plainConfig, delegate: self, delegateQueue: nil)
         loadRecords()
         // Re-attach to tasks that survived an app restart.
         session.getAllTasks { [weak self] existing in
@@ -92,7 +97,7 @@ final class DownloadService: NSObject, ObservableObject {
             }
             task = assetTask
         } else {
-            task = session.downloadTask(with: url)
+            task = plainSession.downloadTask(with: url)
         }
         task.taskDescription = episode.id
         tasks[task.taskIdentifier] = episode.id
@@ -101,6 +106,9 @@ final class DownloadService: NSObject, ObservableObject {
     }
 
     func pause(episodeID: String) {
+        plainSession.getAllTasks { existing in
+            for task in existing where task.taskDescription == episodeID { task.cancel() }
+        }
         session.getAllTasks { [weak self] existing in
             for task in existing where task.taskDescription == episodeID {
                 task.cancel()
