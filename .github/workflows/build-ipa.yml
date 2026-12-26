@@ -112,3 +112,5 @@ jobs:
             --title "IPA build failed $GITHUB_SHA" \
             --body-file errors.txt || true
 
+
+# retrigger IPA build 1.1.6 (macos queue cancelled)
