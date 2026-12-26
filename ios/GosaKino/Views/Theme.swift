@@ -43,53 +43,32 @@ enum Theme {
 // MARK: - Liquid Glass helpers
 
 extension View {
-    /// Content card in real Liquid Glass (maximal glass everywhere):
-    /// refractive material + specular top edge + chromatic hairline.
+    /// Content card: flat dark surface + thin gradient hairline + top
+    /// highlight, all clipped to the card. No glassEffect/blur/shadows
+    /// here: dozens of refractive cards in a ScrollView lagged and their
+    /// specular overlays bled over neighbouring cards (profile bug).
+    /// Real Liquid Glass stays on floating pills/circles only.
     func glassCard(radius: CGFloat = Theme.cardRadius) -> some View {
-        glassEffect(.regular.tint(Theme.accent.opacity(0.03)),
-                    in: RoundedRectangle(cornerRadius: radius))
+        background(Theme.surface, in: RoundedRectangle(cornerRadius: radius))
+            .overlay(alignment: .top) {
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [.clear, .white.opacity(0.55), .clear],
+                        startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 1.5)
+                    .padding(.horizontal, radius)
+                    .padding(.top, 1)
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: radius)
                     .stroke(
                         LinearGradient(
-                            colors: [.white.opacity(0.45), .white.opacity(0.06),
-                                     Theme.accent.opacity(0.35)],
+                            colors: [.white.opacity(0.28), .white.opacity(0.05),
+                                     Theme.accent.opacity(0.22)],
                             startPoint: .topLeading, endPoint: .bottomTrailing),
                         lineWidth: 1)
             )
-            .overlay(alignment: .top) {
-                Capsule()
-                    .fill(LinearGradient(
-                        colors: [.clear, .white.opacity(0.95), .clear],
-                        startPoint: .leading, endPoint: .trailing))
-                    .frame(height: 2)
-                    .padding(.horizontal, radius)
-                    .padding(.top, 1)
-                    .blur(radius: 0.4)
-            }
-            .overlay(alignment: .topLeading) {
-                // iPhone-style specular sheen sweeping the top-left corner.
-                Ellipse()
-                    .fill(LinearGradient(
-                        colors: [.white.opacity(0.38), .white.opacity(0.10), .clear],
-                        startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 180, height: 70)
-                    .blur(radius: 14)
-                    .offset(x: -40, y: -28)
-                    .mask(RoundedRectangle(cornerRadius: radius))
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .bottom) {
-                Capsule()
-                    .fill(LinearGradient(
-                        colors: [.clear, Theme.accent.opacity(0.45), .clear],
-                        startPoint: .leading, endPoint: .trailing))
-                    .frame(height: 1.5)
-                    .padding(.horizontal, radius)
-                    .padding(.bottom, 1)
-            }
-            .shadow(color: Theme.accent.opacity(0.16), radius: 16, y: 6)
-            .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+            .clipShape(RoundedRectangle(cornerRadius: radius))
     }
 
     /// Floating control pill in real Liquid Glass; pink-tinted when active.
@@ -133,7 +112,6 @@ extension View {
             Ellipse()
                 .fill(.white.opacity(0.55))
                 .frame(width: 22, height: 10)
-                .blur(radius: 4)
                 .offset(x: 7, y: 4)
                 .allowsHitTesting(false)
         }
@@ -147,18 +125,7 @@ struct AmbientBackground: View {
     var body: some View {
         ZStack {
             Theme.background
-            Circle().fill(Theme.accent.opacity(0.10))
-                .frame(width: 420, height: 420)
-                .blur(radius: 110)
-                .offset(x: 150, y: -320)
-            Circle().fill(Color(red: 0.45, green: 0.20, blue: 0.75).opacity(0.07))
-                .frame(width: 380, height: 380)
-                .blur(radius: 120)
-                .offset(x: -170, y: 260)
-            Circle().fill(Theme.accentBright.opacity(0.05))
-                .frame(width: 300, height: 300)
-                .blur(radius: 100)
-                .offset(x: 120, y: 420)
+            Theme.heroGlow
         }
         .ignoresSafeArea()
     }

@@ -12,7 +12,7 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                LazyVStack(alignment: .leading, spacing: 24) {
                     header
                     accountChips
                     levelCard
@@ -84,8 +84,7 @@ struct ProfileView: View {
 
     private var accountChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 9) {
-                HStack(spacing: 9) {
+            HStack(spacing: 9) {
                     ForEach(store.accounts) { account in
                         Button { store.switchAccount(account.id) } label: {
                             HStack(spacing: 8) {
@@ -106,8 +105,7 @@ struct ProfileView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.vertical, 4)
-            }
+            .padding(.vertical, 4)
         }
         .padding(.horizontal, -18)
         .contentMargins(.horizontal, 18, for: .scrollContent)
