@@ -67,7 +67,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -f errors.txt || echo "no errors.txt" > errors.txt
+          if [ ! -f errors.txt ]; then
+            { echo "failed before build step"; pwd; ls -la; ls -la GosaKino/Resources/Assets.xcassets/AppIcon.appiconset/ || true; xcodebuild -version || true; which xcodegen || true; ls -la *.xcodeproj || true; } > errors.txt
+          fi
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "IPA build failed $GITHUB_SHA" \
             --body-file errors.txt || true
