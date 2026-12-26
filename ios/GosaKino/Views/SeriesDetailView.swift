@@ -13,6 +13,7 @@ struct SeriesDetailView: View {
     @State private var notice: String?
     @State private var descriptionExpanded = false
     @State private var episodesReversed = false
+    @State private var showEditor = false
 
     init(series: Series) {
         self.series = series
@@ -57,6 +58,9 @@ struct SeriesDetailView: View {
         .fullScreenCover(item: $playback) { request in
             PlayerView(series: request.series, episode: request.episode,
                        localURL: request.localURL)
+        }
+        .sheet(isPresented: $showEditor) {
+            NavigationStack { AdminView() }
         }
     }
 
@@ -125,6 +129,7 @@ struct SeriesDetailView: View {
                                       : "Смотреть \(episode.code)",
                               systemImage: "play.fill")
                             .font(.headline)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
                     }
@@ -143,6 +148,17 @@ struct SeriesDetailView: View {
                 ) { Task { await toggleNotify() } }
             }
             HStack(spacing: 12) {
+                if store.isAdmin {
+                    Button { showEditor = true } label: {
+                        Label("Редактор", systemImage: "pencil.and.list.clipboard")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .glassPill(active: true)
+                    }
+                    .buttonStyle(.plain)
+                }
                 WatchStatusMenu(series: series)
                 if let next = series.nextDate, series.isOngoing {
                     Label("Новая серия \(formatDateShort(next))",

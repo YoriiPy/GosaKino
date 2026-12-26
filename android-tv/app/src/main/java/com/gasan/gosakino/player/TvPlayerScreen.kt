@@ -60,7 +60,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,7 +83,12 @@ import kotlinx.coroutines.delay
 
 private enum class PlayerMenu { NONE, SPEED, AUDIO, QUALITY }
 
-private data class TrackOption(val label: String, val group: Tracks.Group, val trackIndex: Int)
+private data class TrackOption(
+    val label: String,
+    val group: Tracks.Group,
+    val trackIndex: Int,
+    val height: Int = 0,
+)
 
 /**
  * Плеер GosaKino TV — полностью с пульта, как YouTube/Netflix на телевизоре:
@@ -133,7 +140,27 @@ fun TvPlayerScreen(
     val rootFocus = remember { FocusRequester() }
 
     val player = remember(episode.id) {
-        ExoPlayer.Builder(context).build().apply {
+        // Серия буферизуется целиком, в том числе на паузе: большой буфер
+        // по времени (10–30 мин) вместо лимита по байтам, плюс 10 мин
+        // назад-буфера — перемотка в обе стороны идёт из памяти, без сети.
+        // Цена — RAM на слабых приставках при высоком битрейте.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 600_000,
+                /* maxBufferMs = */ 1_800_000,
+                /* bufferForPlaybackMs = */ 2_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 4_000,
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .setBackBuffer(600_000, true)
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build().apply {
+            // Самая быстрая перемотка: ближайший ключевой кадр, без долгого
+            // декодирования от далёкого sync-кадра. Точность — до ключевого
+            // кадра (обычно пара секунд), зато без скачков ожидания.
+            setSeekParameters(SeekParameters.CLOSEST_SYNC)
             val item = MediaItem.Builder()
                 .setUri(Uri.parse(episode.streamUrl))
                 .setMediaId(episode.id)
@@ -315,10 +342,22 @@ fun TvPlayerScreen(
                         format.width > 0 -> "${format.width}×${format.height}"
                         else -> "Качество ${i + 1}"
                     }
-                    TrackOption(label, group, i)
+                    TrackOption(label, group, i, height = format.height)
                 }
             }.distinctBy { it.label }
             .sortedByDescending { it.label.removeSuffix("p").toIntOrNull() ?: 0 }
+    }
+
+    // Меню качества: стандартная лестница 240p..2160p, но только до высоты,
+    // которая реально есть в потоке (2160p на 720p-потоке не обещаем).
+    // Нестандартная максимальная высота потока добавляется как есть.
+    val qualityHeights = remember(videoOptions) {
+        val maxHeight = videoOptions.maxOfOrNull { it.height } ?: 0
+        if (maxHeight <= 0) emptyList()
+        else (listOf(maxHeight) +
+            listOf(2160, 1440, 1080, 720, 480, 360, 240).filter { it < maxHeight })
+            .distinct()
+            .sortedDescending()
     }
 
     fun applySpeed(value: Float) {
@@ -564,7 +603,7 @@ fun TvPlayerScreen(
                 )
                 PlayerMenu.QUALITY -> Triple(
                     "Качество",
-                    listOf("Авто") + videoOptions.map { it.label },
+                    listOf("Авто") + qualityHeights.map { "${it}p" },
                     { index: Int ->
                         if (index == 0) {
                             player.trackSelectionParameters =
@@ -572,7 +611,16 @@ fun TvPlayerScreen(
                                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                                     .build()
                         } else {
-                            videoOptions.getOrNull(index - 1)?.let { selectTrack(it) }
+                            // Высота из лестницы = потолок: берём лучший трек
+                            // не выше неё (если все выше — самый низкий).
+                            val ceiling = qualityHeights.getOrNull(index - 1)
+                            if (ceiling != null) {
+                                val option = videoOptions
+                                    .filter { it.height in 1..ceiling }
+                                    .maxByOrNull { it.height }
+                                    ?: videoOptions.minByOrNull { it.height }
+                                option?.let { selectTrack(it) }
+                            }
                         }
                     },
                 )

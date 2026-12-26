@@ -610,6 +610,179 @@ int main() {
     CHECK(store.aiStats(*viewer).status == 403, "ai stats owner only");
   }
 
+  // ---- ingest conveyor: quality ladder, one active, disk_full resume ----
+  {
+    auto qAt = [](const Json& j, const char* key, size_t i) -> int64_t {
+      const Json* a = j.find(key);
+      return (a && a->isArr() && i < a->arr.size()) ? (int64_t)a->arr[i].n : -1;
+    };
+    Json enq = Json::object();
+    enq.obj["episode_id"] = Json(ep1);
+    enq.obj["title"] = Json("Dark Matter S01E01 50GB");
+    enq.obj["source_url"] = Json("https://example.invalid/dm-50gb.mkv");
+    enq.obj["qualities"] = Json::array({Json((int64_t)1080), Json("240p"), Json((int64_t)720)});
+    CHECK(store.conveyorEnqueue(*viewer, enq, t0).status == 403,
+          "conveyor enqueue owner only");
+    Res task1 = store.conveyorEnqueue(*owner, enq, t0);
+    CHECK(task1.status == 201 && qAt(task1.body, "pending_qualities", 0) == 240 &&
+              qAt(task1.body, "pending_qualities", 1) == 720 &&
+              qAt(task1.body, "pending_qualities", 2) == 1080,
+          "conveyor qualities sorted into ladder order");
+    int64_t task1Id = task1.body.getInt("id");
+    enq.obj["qualities"] = Json::array({Json((int64_t)360)});
+    Res task2 = store.conveyorEnqueue(*owner, enq, t0);
+    int64_t task2Id = task2.body.getInt("id");
+    enq.obj["qualities"] = Json::array({Json((int64_t)999)});
+    CHECK(store.conveyorEnqueue(*owner, enq, t0).status == 400,
+          "conveyor rejects quality off the ladder");
+
+    Res claim = store.conveyorNext(*owner, t0);
+    CHECK(claim.body.getBool("claimed") &&
+              claim.body.find("task")->getInt("id") == task1Id &&
+              claim.body.getInt("quality") == 240,
+          "conveyor next claims oldest task at 240");
+    Res claim2 = store.conveyorNext(*owner, t0);
+    CHECK(!claim2.body.getBool("claimed") &&
+              claim2.body.find("task")->getInt("id") == task1Id,
+          "conveyor never runs a second task in parallel");
+
+    Json done240 = Json::object();
+    done240.obj["task_id"] = Json(task1Id);
+    done240.obj["telegram_file_id"] = Json("fid-240");
+    done240.obj["quality"] = Json((int64_t)720);
+    CHECK(store.conveyorComplete(*owner, done240, t0).status == 409,
+          "conveyor complete out of order rejected");
+    done240.obj["quality"] = Json((int64_t)240);
+    Res pub240 = store.conveyorComplete(*owner, done240, t0);
+    CHECK(pub240.status == 200 && pub240.body.getInt("next_quality") == 720 &&
+              pub240.body.getBool("delete_local_file") &&
+              pub240.body.find("variant")->getStr("quality") == "240p" &&
+              pub240.body.find("variant")->getStr("telegram_file_id") == "fid-240",
+          "conveyor publishes 240 variant, advances to 720");
+
+    // Disk dies at 60% of 720: partial deleted, task paused, 240 stays.
+    Json fail = Json::object();
+    fail.obj["task_id"] = Json(task1Id);
+    fail.obj["reason"] = Json("disk_full");
+    fail.obj["downloaded_percent"] = Json(60.0);
+    Res paused = store.conveyorFail(*owner, fail, t0);
+    CHECK(paused.body.getStr("status") == "paused" &&
+              paused.body.getBool("partial_deleted") &&
+              paused.body.getNum("downloaded_percent") == 60 &&
+              qAt(paused.body, "done_qualities", 0) == 240 &&
+              qAt(paused.body, "pending_qualities", 0) == 720 &&
+              paused.body.getInt("resume_quality") == 720,
+          "conveyor disk_full: partial deleted, done quality kept");
+    CHECK(store.getShow(showId, true).body.dump().find("fid-240") != std::string::npos,
+          "conveyor published variant survives disk_full");
+
+    Res resume = store.conveyorNext(*owner, t0);
+    CHECK(resume.body.getBool("claimed") &&
+              resume.body.find("task")->getInt("id") == task1Id &&
+              resume.body.getInt("quality") == 720,
+          "conveyor resumes paused task from remaining qualities");
+    for (int q : {720, 1080}) {
+      Json c = Json::object();
+      c.obj["task_id"] = Json(task1Id);
+      c.obj["telegram_file_id"] = Json("fid-" + std::to_string(q));
+      c.obj["quality"] = Json((int64_t)q);
+      Res r = store.conveyorComplete(*owner, c, t0);
+      CHECK(r.status == 200 && r.body.getInt("published_quality") == q,
+            "conveyor publishes remaining quality in order");
+    }
+    Res list = store.conveyorList(*owner);
+    CHECK(list.body.find("tasks")->arr.size() == 2 &&
+              list.body.find("tasks")->arr[0].getStr("status") == "done",
+          "conveyor task done after last quality");
+    CHECK(store.conveyorList(*viewer).status == 403, "conveyor list owner only");
+
+    Res claimNext = store.conveyorNext(*owner, t0);
+    CHECK(claimNext.body.find("task")->getInt("id") == task2Id &&
+              claimNext.body.getInt("quality") == 360,
+          "conveyor moves to next queued task only after done");
+    Json errFail = Json::object();
+    errFail.obj["task_id"] = Json(task2Id);
+    errFail.obj["reason"] = Json("error");
+    errFail.obj["downloaded_percent"] = Json(10.0);
+    CHECK(store.conveyorFail(*owner, errFail, t0).body.getStr("status") == "queued",
+          "conveyor error returns task to queue");
+    store.conveyorNext(*owner, t0);
+    Json c360 = Json::object();
+    c360.obj["task_id"] = Json(task2Id);
+    c360.obj["telegram_file_id"] = Json("fid-360");
+    c360.obj["quality"] = Json("360p");
+    CHECK(store.conveyorComplete(*owner, c360, t0).body.getStr("status") == "done",
+          "conveyor completes retried task");
+    Res empty = store.conveyorNext(*owner, t0);
+    CHECK(!empty.body.getBool("claimed") && !empty.body.find("task")->isObj(),
+          "conveyor empty queue claims nothing");
+  }
+
+  // ---- bot login: start / confirm / status, stranger forbidden ----
+  {
+    store.setTelegramAdminId(777001);
+    Res start = store.botLoginStart(Json::object(), t0);
+    std::string loginCode = start.body.getStr("code");
+    CHECK(start.status == 201 && loginCode.size() == 16 &&
+              start.body.getStr("deep_link") ==
+                  "https://t.me/VideoSoboyBot?start=gosakino_" + loginCode,
+          "bot-login start returns code + deep_link");
+    CHECK(store.botLoginStatus(loginCode, t0).body.getStr("status") == "pending",
+          "bot-login status pending before confirm");
+    Json foreign = Json::object();
+    foreign.obj["code"] = Json(loginCode);
+    foreign.obj["telegram_id"] = Json((int64_t)999999);
+    foreign.obj["name"] = Json("Чужой");
+    CHECK(store.botLoginConfirm(foreign, t0).status == 403,
+          "bot-login stranger telegram confirm forbidden");
+    CHECK(store.botLoginStatus(loginCode, t0).body.getStr("status") == "pending",
+          "bot-login code stays pending after stranger attempt");
+    Json confirm = Json::object();
+    confirm.obj["code"] = Json(loginCode);
+    confirm.obj["telegram_id"] = Json((int64_t)777001);
+    confirm.obj["name"] = Json("Гасан");
+    Res confirmed = store.botLoginConfirm(confirm, t0);
+    CHECK(confirmed.status == 200 && !confirmed.body.getStr("token").empty() &&
+              confirmed.body.find("user")->getInt("id") == owner->id,
+          "bot-login admin confirm links owner + session");
+    auto byToken = store.auth(confirmed.body.getStr("token"), t0);
+    CHECK(byToken && byToken->isOwner(), "bot-login token authenticates owner");
+    auto byTelegram = store.userByTelegram(777001);
+    CHECK(byTelegram && byTelegram->id == owner->id,
+          "bot-login binds telegram id to owner account");
+    Res st1 = store.botLoginStatus(loginCode, t0);
+    CHECK(st1.body.getStr("status") == "confirmed" &&
+              st1.body.getStr("token") == confirmed.body.getStr("token"),
+          "bot-login status hands token out once");
+    Res st2 = store.botLoginStatus(loginCode, t0);
+    CHECK(st2.body.getStr("status") == "confirmed" && st2.body.find("token") == nullptr,
+          "bot-login status second poll has no token");
+    CHECK(store.botLoginConfirm(confirm, t0).status == 409,
+          "bot-login confirm is single-use");
+
+    // Linked owner may confirm even when a different admin id is configured.
+    store.setTelegramAdminId(888002);
+    Res start2 = store.botLoginStart(Json::object(), t0);
+    Json confirm2 = Json::object();
+    confirm2.obj["code"] = Json("gosakino_" + start2.body.getStr("code"));
+    confirm2.obj["telegram_id"] = Json((int64_t)777001);
+    CHECK(store.botLoginConfirm(confirm2, t0).status == 200,
+          "bot-login linked owner confirm allowed");
+    store.setTelegramAdminId(777001);
+
+    Res start3 = store.botLoginStart(Json::object(), t0);
+    std::string expCode = start3.body.getStr("code");
+    CHECK(store.botLoginStatus(expCode, t0 + 601).body.getStr("status") == "expired",
+          "bot-login status expired after 10 minutes");
+    Json lateConfirm = Json::object();
+    lateConfirm.obj["code"] = Json(expCode);
+    lateConfirm.obj["telegram_id"] = Json((int64_t)777001);
+    CHECK(store.botLoginConfirm(lateConfirm, t0 + 601).status == 410,
+          "bot-login confirm expired code rejected");
+    CHECK(store.botLoginStatus("deadbeefdeadbeef", t0).body.getStr("status") == "expired",
+          "bot-login unknown code looks expired");
+  }
+
   std::remove(dbPath.c_str());
   std::remove((dbPath + "-wal").c_str());
   std::remove((dbPath + "-shm").c_str());

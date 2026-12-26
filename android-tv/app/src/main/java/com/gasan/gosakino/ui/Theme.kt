@@ -16,12 +16,12 @@ import androidx.tv.material3.darkColorScheme
  */
 object Pink {
     val Bg = Color(0xFF000000)
-    val Surface = Color(0xFF171017)
-    val Surface2 = Color(0xFF241826)
-    val Accent = Color(0xFFE8A0E0)
-    val AccentSoft = Color(0xFFF3C6EE)
-    val AccentDeep = Color(0xFFC96BC0)
-    val OnAccent = Color(0xFF2A0A26)
+    val Surface = Color(0xFF0E0B0F)
+    val Surface2 = Color(0xFF1B151D)
+    val Accent = Color(0xFFFF2E88)
+    val AccentSoft = Color(0xFFFF5CA8)
+    val AccentDeep = Color(0xFFC71461)
+    val OnAccent = Color(0xFFFFFFFF)
     val Text = Color(0xFFFFFFFF)
     val Muted = Color(0xFFC4B2C0)
     val Outline = Color(0xFF3A2A38)

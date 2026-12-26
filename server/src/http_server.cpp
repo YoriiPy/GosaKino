@@ -215,6 +215,29 @@ void HttpServer::handleClient(int fd) {
     }
   }
 
+  // ---- login via the bot (TV QR encodes the same deep_link) ----
+  // start/status are public (code is the secret, TTL 10 min, token once);
+  // confirm is for the trusted bot backend and re-checks the Telegram id.
+  if (p.size() == 3 && p[0] == "auth" && p[1] == "bot-login" && p[2] == "start" &&
+      m == "POST") {
+    sendRes(fd, store_.botLoginStart(in)); return;
+  }
+  if (p.size() == 3 && p[0] == "auth" && p[1] == "bot-login" && p[2] == "confirm" &&
+      m == "POST") {
+    if (!cfg_.botLoginSecret.empty() &&
+        !constTimeEq(req.header("x-bot-secret"), cfg_.botLoginSecret)) {
+      sendRes(fd, Res::err(403, "bot_secret_required"));
+      return;
+    }
+    sendRes(fd, store_.botLoginConfirm(in)); return;
+  }
+  if (p.size() == 3 && p[0] == "auth" && p[1] == "bot-login" && p[2] == "status" &&
+      m == "GET") {
+    auto it = req.query.find("code");
+    sendRes(fd, store_.botLoginStatus(it == req.query.end() ? "" : it->second));
+    return;
+  }
+
   // ---- everything below needs a session ----
   auto user = store_.auth(bearer());
   if (!user) { sendRes(fd, Res::err(401, "unauthorized")); return; }
@@ -230,6 +253,20 @@ void HttpServer::handleClient(int fd) {
   }
   if (p.size() == 2 && p[0] == "admin" && p[1] == "shows" && m == "POST") {
     sendRes(fd, store_.upsertShowLayout(*user, 0, in)); return;
+  }
+  // ---- 50 GB ingest conveyor (owner only; store re-checks) ----
+  if (p.size() == 2 && p[0] == "admin" && p[1] == "conveyor") {
+    if (m == "POST") sendRes(fd, store_.conveyorEnqueue(*user, in));
+    else if (m == "GET") sendRes(fd, store_.conveyorList(*user));
+    else sendRes(fd, Res::err(404, "not_found"));
+    return;
+  }
+  if (p.size() == 3 && p[0] == "admin" && p[1] == "conveyor" && m == "POST") {
+    if (p[2] == "next") sendRes(fd, store_.conveyorNext(*user));
+    else if (p[2] == "complete") sendRes(fd, store_.conveyorComplete(*user, in));
+    else if (p[2] == "fail") sendRes(fd, store_.conveyorFail(*user, in));
+    else sendRes(fd, Res::err(404, "not_found"));
+    return;
   }
   if (p.size() == 3 && p[0] == "admin" && p[1] == "shows" && parseId(p[2], id) &&
       (m == "PUT" || m == "POST")) {

@@ -7,20 +7,26 @@ import Combine
 
 enum VideoQuality: String, CaseIterable, Identifiable {
     case auto = "Авто"
+    case p240 = "240p"
     case p360 = "360p"
     case p480 = "480p"
     case p720 = "720p"
     case p1080 = "1080p"
+    case p1440 = "1440p"
+    case p2160 = "2160p"
     var id: String { rawValue }
     /// HLS variant cap. 0 = no cap (auto). For MP4 the server file is fixed,
     /// quality choice has no effect and the UI says so.
     var peakBitRate: Double {
         switch self {
         case .auto: return 0
+        case .p240: return 400_000
         case .p360: return 800_000
         case .p480: return 1_400_000
         case .p720: return 2_800_000
         case .p1080: return 5_000_000
+        case .p1440: return 10_000_000
+        case .p2160: return 20_000_000
         }
     }
 }
@@ -184,9 +190,18 @@ final class PlayerModel: ObservableObject {
 
         let newItem = AVPlayerItem(url: url)
         newItem.preferredPeakBitRate = quality.peakBitRate
+        // Buffer the whole episode ahead, even while paused: after a
+        // pause everything is already in the buffer and seeking flies
+        // without any explicit download. The buffer is a cache, not RAM
+        // holding the file and not the offline 5 GB store.
+        newItem.preferredForwardBufferDuration = 86_400
+        newItem.canUseNetworkResourcesForLiveStreamingWhilePaused = true
         item = newItem
         player.replaceCurrentItem(with: newItem)
         player.allowsExternalPlayback = true
+        // Start/seek as soon as the first fragments land instead of
+        // waiting for a "safe" stall-free buffer.
+        player.automaticallyWaitsToMinimizeStalling = false
         if resumeSec > 5 {
             player.seek(to: CMTime(seconds: resumeSec, preferredTimescale: 600))
         }
@@ -268,8 +283,12 @@ final class PlayerModel: ObservableObject {
 
     func seek(to seconds: Double) {
         let clamped = min(max(seconds, 0), max(durationSec, 0))
+        // Small tolerance = seek lands on a nearby keyframe instantly
+        // (fragments already buffered); zero tolerance stalls the seek
+        // until the exact frame is decoded, even without downloading.
         player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600),
-                    toleranceBefore: .zero, toleranceAfter: .zero)
+                    toleranceBefore: CMTime(seconds: 1, preferredTimescale: 600),
+                    toleranceAfter: CMTime(seconds: 1, preferredTimescale: 600))
         currentSec = clamped
     }
 
@@ -329,6 +348,9 @@ struct PlayerView: View {
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
     @State private var hideTask: Task<Void, Never>?
+    @State private var openPanel: PlayerPanel?
+
+    enum PlayerPanel { case speed, audio, subtitles, quality }
 
     init(series: Series, episode: Episode, localURL: URL?) {
         self.series = series
@@ -412,8 +434,16 @@ struct PlayerView: View {
     }
 
     private func toggleControls() {
+        if openPanel != nil { openPanel = nil; scheduleHide(); return }
         withAnimation { showControls.toggle() }
         if showControls { scheduleHide() }
+    }
+
+    private func togglePanel(_ panel: PlayerPanel) {
+        openPanel = openPanel == panel ? nil : panel
+        // While a panel is open the controls must not auto-hide:
+        // that timer was closing/pulsating the old speed menu.
+        if openPanel != nil { hideTask?.cancel() } else { scheduleHide() }
     }
 
     private func scheduleHide() {
@@ -441,6 +471,8 @@ struct PlayerView: View {
                     Text("\(episode.code) · \(episode.title)")
                         .font(.subheadline).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
                 }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .glassPill()
                 Spacer()
                 if model.pip.isSupported {
                     Button { model.pip.toggle() } label: {
@@ -454,8 +486,6 @@ struct PlayerView: View {
                     .accessibilityLabel("Картинка в картинке")
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .glassEffect(.regular, in: Capsule())
             .padding(.horizontal)
             .padding(.top, 8)
 
@@ -491,6 +521,8 @@ struct PlayerView: View {
 
             Spacer()
 
+            if let openPanel { panelView(openPanel) }
+
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
                     Text(formatTime(scrubbing ? scrubValue : model.currentSec))
@@ -503,7 +535,11 @@ struct PlayerView: View {
                         in: 0...max(model.durationSec, 1),
                         onEditingChanged: { editing in
                             scrubbing = editing
-                            if !editing { model.seek(to: scrubValue) }
+                            if editing { hideTask?.cancel() }
+                            if !editing {
+                                model.seek(to: scrubValue)
+                                scheduleHide()
+                            }
                         }
                     )
                     .tint(Theme.accent)
@@ -512,6 +548,8 @@ struct PlayerView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(Theme.accentBright)
                 }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .glassPill()
 
                 ScrollView(.horizontal, showsIndicators: false) {
                   HStack(spacing: 10) {
@@ -537,9 +575,6 @@ struct PlayerView: View {
                 }
                 .font(.subheadline)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
             .padding(.horizontal)
             .padding(.bottom, 16)
         }
@@ -550,96 +585,129 @@ struct PlayerView: View {
         )
     }
 
+    // Each control is its own glass pill; choices open as a panel above
+    // the row (no system Menu: it pulsated and closed under auto-hide).
+
+    private func panelButton(_ panel: PlayerPanel, title: String,
+                             icon: String) -> some View {
+        Button { togglePanel(panel) } label: {
+            Label(title, systemImage: icon)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 11).padding(.vertical, 7)
+                .glassPill(active: openPanel == panel)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var speedMenu: some View {
-        Menu {
-            ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
-                Button {
-                    model.setRate(value)
-                    store.defaultSpeed = value
-                } label: {
-                    if model.rate == value {
-                        Label("\(value, specifier: "%.2g")×", systemImage: "checkmark")
-                    } else {
-                        Text("\(value, specifier: "%.2g")×")
-                    }
-                }
-            }
-        } label: {
-            Label("\(model.rate, specifier: "%.2g")×", systemImage: "gauge.with.dots.needle.33percent")
-                .foregroundStyle(.white)
-                .padding(.horizontal, 11).padding(.vertical, 7)
-                .glassPill()
-        }
+        panelButton(.speed, title: "\(model.rate, specifier: "%.2g")×",
+                    icon: "gauge.with.dots.needle.33percent")
     }
-
     private var audioMenu: some View {
-        Menu {
-            if model.audioNames.isEmpty {
-                Text("Одна дорожка в потоке")
-            } else {
-                ForEach(Array(model.audioNames.enumerated()), id: \.offset) { idx, name in
-                    Button { model.selectAudio(index: idx) } label: {
-                        if model.selectedAudio == idx {
-                            Label(name, systemImage: "checkmark")
-                        } else { Text(name) }
+        panelButton(.audio, title: "Озвучка", icon: "waveform")
+    }
+    private var subtitleMenu: some View {
+        panelButton(.subtitles, title: "Субтитры", icon: "captions.bubble")
+    }
+    private var qualityMenu: some View {
+        panelButton(.quality, title: model.quality.rawValue,
+                    icon: "slider.horizontal.3")
+    }
+
+    @ViewBuilder
+    private func panelView(_ panel: PlayerPanel) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                switch panel {
+                case .speed:
+                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0],
+                            id: \.self) { value in
+                        choice("\(value, specifier: "%.2g")×",
+                               selected: model.rate == value) {
+                            model.setRate(value)
+                            store.defaultSpeed = value
+                            togglePanel(.speed)
+                        }
+                    }
+                case .audio:
+                    if model.audioNames.isEmpty {
+                        panelNote("Одна дорожка в потоке")
+                    } else {
+                        ForEach(Array(model.audioNames.enumerated()),
+                                id: \.offset) { idx, name in
+                            choice(name,
+                                   selected: model.selectedAudio == idx) {
+                                model.selectAudio(index: idx)
+                                togglePanel(.audio)
+                            }
+                        }
+                    }
+                case .subtitles:
+                    choice("Выкл", selected: model.selectedSubtitle == -2) {
+                        model.selectSubtitle(index: -2)
+                        togglePanel(.subtitles)
+                    }
+                    if !model.externalCues.isEmpty {
+                        choice("Внешние (VTT)",
+                               selected: model.selectedSubtitle == -1) {
+                            model.selectSubtitle(index: -1)
+                            togglePanel(.subtitles)
+                        }
+                    }
+                    ForEach(Array(model.subtitleNames.enumerated()),
+                            id: \.offset) { idx, name in
+                        choice(name,
+                               selected: model.selectedSubtitle == idx) {
+                            model.selectSubtitle(index: idx)
+                            togglePanel(.subtitles)
+                        }
+                    }
+                    if model.subtitleNames.isEmpty
+                        && model.externalCues.isEmpty {
+                        panelNote("Субтитров в потоке нет")
+                    }
+                case .quality:
+                    ForEach(VideoQuality.allCases) { quality in
+                        choice(quality.rawValue,
+                               selected: model.quality == quality) {
+                            model.setQuality(quality)
+                            togglePanel(.quality)
+                        }
+                    }
+                    if !model.isHLS {
+                        panelNote("MP4: качество задано файлом")
                     }
                 }
             }
-        } label: {
-            Label("Озвучка", systemImage: "waveform").foregroundStyle(.white)
-                .padding(.horizontal, 11).padding(.vertical, 7)
-                .glassPill()
+            .padding(.horizontal)
+            .padding(.vertical, 2)
         }
     }
 
-    private var subtitleMenu: some View {
-        Menu {
-            Button { model.selectSubtitle(index: -2) } label: {
-                if model.selectedSubtitle == -2 {
-                    Label("Выкл", systemImage: "checkmark")
-                } else { Text("Выкл") }
-            }
-            if !model.externalCues.isEmpty {
-                Button { model.selectSubtitle(index: -1) } label: {
-                    if model.selectedSubtitle == -1 {
-                        Label("Внешние (VTT)", systemImage: "checkmark")
-                    } else { Text("Внешние (VTT)") }
+    private func choice(_ title: String, selected: Bool,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
                 }
+                Text(title).lineLimit(1)
             }
-            ForEach(Array(model.subtitleNames.enumerated()), id: \.offset) { idx, name in
-                Button { model.selectSubtitle(index: idx) } label: {
-                    if model.selectedSubtitle == idx {
-                        Label(name, systemImage: "checkmark")
-                    } else { Text(name) }
-                }
-            }
-            if model.subtitleNames.isEmpty && model.externalCues.isEmpty {
-                Text("Субтитров в потоке нет")
-            }
-        } label: {
-            Label("Субтитры", systemImage: "captions.bubble").foregroundStyle(.white)
-                .padding(.horizontal, 11).padding(.vertical, 7)
-                .glassPill()
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(selected ? Theme.accentBright : .white)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .glassPill(active: selected)
         }
+        .buttonStyle(.plain)
     }
 
-    private var qualityMenu: some View {
-        Menu {
-            ForEach(VideoQuality.allCases) { quality in
-                Button { model.setQuality(quality) } label: {
-                    if model.quality == quality {
-                        Label(quality.rawValue, systemImage: "checkmark")
-                    } else { Text(quality.rawValue) }
-                }
-            }
-            if !model.isHLS {
-                Text("MP4: качество задано файлом на сервере")
-            }
-        } label: {
-            Label(model.quality.rawValue, systemImage: "slider.horizontal.3")
-                .foregroundStyle(.white)
-                .padding(.horizontal, 11).padding(.vertical, 7)
-                .glassPill()
-        }
+    private func panelNote(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline).foregroundStyle(.white.opacity(0.85))
+            .lineLimit(1)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .glassPill()
     }
 }

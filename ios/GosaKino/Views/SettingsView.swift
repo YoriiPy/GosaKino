@@ -243,7 +243,7 @@ struct SettingsView: View {
                 HStack {
                     Text(catalog.isLoading ? "Загружаю…" : "Перезагрузить каталог")
                     Spacer()
-                    Text(catalog.isDemo ? "сейчас демо" : "сейчас сервер")
+                    Text(catalog.series.isEmpty ? "каталог пуст" : "сериалов: \(catalog.series.count)")
                         .foregroundStyle(Theme.muted)
                 }
                 .foregroundStyle(Theme.accent)
@@ -254,7 +254,7 @@ struct SettingsView: View {
         } header: {
             Text("Сервер")
         } footer: {
-            Text("Пустой адрес — встроенный демо-каталог на тестовых потоках. Видео хранится на серверах Telegram, сервер отдаёт только каталог и ссылки на поток.")
+            Text("Пустой адрес — каталог пуст, демо-сериалов нет. Видео хранится на серверах Telegram, сервер отдаёт только каталог и ссылки на поток.")
         }
         .listRowBackground(Theme.surface)
     }

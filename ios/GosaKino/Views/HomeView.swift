@@ -36,7 +36,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    hero
+                    if heroItems.isEmpty { emptyHero } else { hero }
                     notices
                     if !continueItems.isEmpty { continueSection }
                     if !watching.isEmpty {
@@ -72,6 +72,18 @@ struct HomeView: View {
             }
             .task(id: heroItems.count) { await autoAdvanceHero() }
         }
+    }
+
+    private var emptyHero: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack { Wordmark(); Spacer(); AccountSwitcher() }
+            Text("Пока пусто")
+                .font(.system(size: 34, weight: .black, design: .rounded))
+                .foregroundStyle(.white)
+            Text("Сериалы появятся здесь после загрузки через бота @VideoSoboyBot.")
+                .font(.subheadline).foregroundStyle(.white.opacity(0.75))
+        }
+        .padding(.horizontal, 18).padding(.top, 12)
     }
 
     // MARK: Hero "Новое"
@@ -158,6 +170,8 @@ struct HomeView: View {
                 } label: {
                     Label("Смотреть \(episode.code)", systemImage: "play.fill")
                         .font(.headline)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 18).padding(.vertical, 12)
                 }
                 .buttonStyle(.glassProminent)
@@ -166,6 +180,8 @@ struct HomeView: View {
             NavigationLink(value: series) {
                 Label("Подробнее", systemImage: "info.circle")
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .glassPill()
@@ -217,9 +233,9 @@ struct HomeView: View {
     private var notices: some View {
         if let error = catalog.errorText {
             noticeRow(icon: "wifi.exclamationmark", text: error)
-        } else if catalog.isDemo {
-            noticeRow(icon: "sparkles",
-                      text: "Демо-каталог GosaKino на тестовых потоках. Настоящий каталог подключается адресом сервера в «Профиль → Настройки».")
+        } else if catalog.series.isEmpty {
+            noticeRow(icon: "film.stack",
+                      text: "Каталог пуст. Добавь сериал через бота @VideoSoboyBot кнопкой «В онлайн кинотеатр», адрес сервера — в «Профиль → Настройки».")
         }
     }
 

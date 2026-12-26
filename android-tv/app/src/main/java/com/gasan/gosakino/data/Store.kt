@@ -32,6 +32,10 @@ class Store(private val context: Context) {
         val notifications = booleanPreferencesKey("notifications_enabled")
         val speed = stringPreferencesKey("player_speed")
         val adminServerUrl = stringPreferencesKey("admin_server_url")
+        val loggedIn = booleanPreferencesKey("logged_in")
+        val emailCodeHash = stringPreferencesKey("email_code_hash")
+        val emailCodeExpiry = stringPreferencesKey("email_code_expiry")
+        val seriesOverrides = stringPreferencesKey("series_overrides_json")
         fun progress(accId: String) = stringPreferencesKey("acc:$accId:progress_json")
         fun watching(accId: String) = stringSetPreferencesKey("acc:$accId:watching")
         fun bookmarks(accId: String) = stringSetPreferencesKey("acc:$accId:bookmarks")
@@ -56,6 +60,10 @@ class Store(private val context: Context) {
                         Account(
                             o.getString("id"), o.getString("name"),
                             o.optString("invite"), role,
+                            email = o.optString("email").ifBlank { null },
+                            passwordSalt = o.optString("salt").ifBlank { null },
+                            passwordHash = o.optString("hash").ifBlank { null },
+                            emailVerified = o.optBoolean("verified"),
                         )
                     )
                 }
@@ -73,6 +81,33 @@ class Store(private val context: Context) {
     /** База сервера GosaKino для админ-меню (без токена: токен не храним). */
     val adminServerUrl: Flow<String> =
         context.dataStore.data.map { it[Keys.adminServerUrl] ?: "" }
+    val loggedIn: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.loggedIn] ?: false }
+
+    /**
+     * Локальные правки владельца (название/описание) поверх каталога сервера.
+     * На сервер они сами не уезжают: отправка — через Admin API, когда он
+     * появится; до тех пор правка живёт только на этом телевизоре.
+     */
+    val seriesOverrides: Flow<Map<String, SeriesOverride>> =
+        context.dataStore.data.map { prefs ->
+            val raw = prefs[Keys.seriesOverrides] ?: return@map emptyMap()
+            runCatching {
+                val obj = JSONObject(raw)
+                buildMap {
+                    obj.keys().forEach { seriesId ->
+                        val o = obj.getJSONObject(seriesId)
+                        put(
+                            seriesId,
+                            SeriesOverride(
+                                title = o.optString("title"),
+                                description = o.optString("description"),
+                            ),
+                        )
+                    }
+                }
+            }.getOrDefault(emptyMap())
+        }
 
     fun progress(accId: String): Flow<Map<String, Progress>> =
         context.dataStore.data.map { prefs ->
@@ -126,6 +161,10 @@ class Store(private val context: Context) {
                 JSONObject().put("id", it.id).put("name", it.name)
                     .put("invite", it.inviteCode)
                     .put("role", if (it.isOwner) "owner" else "viewer")
+                    .put("email", it.email ?: "")
+                    .put("salt", it.passwordSalt ?: "")
+                    .put("hash", it.passwordHash ?: "")
+                    .put("verified", it.emailVerified)
             )
         }
         context.dataStore.edit { prefs ->
@@ -185,13 +224,34 @@ class Store(private val context: Context) {
 
     suspend fun setAdminServerUrl(value: String) =
         context.dataStore.edit { it[Keys.adminServerUrl] = value.trim() }
+
+    suspend fun setLoggedIn(value: Boolean) =
+        context.dataStore.edit { it[Keys.loggedIn] = value }
+
+    suspend fun saveSeriesOverride(seriesId: String, title: String, description: String) {
+        context.dataStore.edit { prefs ->
+            val obj = runCatching {
+                JSONObject(prefs[Keys.seriesOverrides] ?: "{}")
+            }.getOrDefault(JSONObject())
+            obj.put(
+                seriesId,
+                JSONObject().put("title", title).put("description", description),
+            )
+            prefs[Keys.seriesOverrides] = obj.toString()
+        }
+    }
+
+    suspend fun saveEmailCode(hash: String, expiryMs: Long) =
+        context.dataStore.edit {
+            it[Keys.emailCodeHash] = hash
+            it[Keys.emailCodeExpiry] = expiryMs.toString()
+        }
 }
 
 /**
  * Проверка кода приглашения GosaKino.
- * Формат: GOSAKINO-XXXXXX (буквы/цифры). Демо-код GOSAKINO-DEMO проходит всегда,
- * чтобы APK проверялся без сервера. Реальная проверка — на своём сервере:
- * заменить тело на запрос к API и возвращать аккаунт оттуда.
+ * Формат: GOSAKINO-XXXXXX (буквы/цифры). Здесь только проверка формата:
+ * реальная проверка кода — на своём сервере/у бота, запросом к API.
  */
 object Invite {
     private val pattern = Regex("^GOSAKINO-[A-Z0-9]{4,12}$")

@@ -1,5 +1,6 @@
 package com.gasan.gosakino.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,18 +23,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +76,21 @@ fun DetailScreen(
         ?: series.seasons.firstOrNull()
     val next = state.nextEpisode(series)
     val myRating = state.ratings[series.id] ?: 0
+    val isOwner = state.activeAccount?.isOwner == true
+    var editorOpen by remember(series.id) { mutableStateOf(false) }
+    var editorOpenedOnce by remember(series.id) { mutableStateOf(false) }
+    var editorSaved by remember(series.id) { mutableStateOf(false) }
+    val editorFocus = remember { FocusRequester() }
+    // Закрыли редактор — фокус пульта возвращается на кнопку «Редактор»,
+    // а не пропадает вместе с панелью.
+    LaunchedEffect(editorOpen) {
+        if (!editorOpen && editorOpenedOnce) {
+            runCatching { editorFocus.requestFocus() }
+        }
+    }
+    BackHandler(enabled = editorOpen) { editorOpen = false }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().background(Pink.Bg),
         contentPadding = PaddingValues(bottom = 56.dp),
@@ -184,6 +205,32 @@ fun DetailScreen(
                             )
                         }
                     }
+                    if (isOwner) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TvButton(
+                                label = "Редактор",
+                                icon = Icons.Filled.Edit,
+                                modifier = Modifier.focusRequester(editorFocus),
+                                onClick = {
+                                    editorOpenedOnce = true
+                                    editorOpen = true
+                                },
+                            )
+                            if (editorSaved) {
+                                Text(
+                                    "Сохранено локально на этом ТВ; на сервер — через Admin API",
+                                    color = Pink.Muted,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
                 }
                 }
             }
@@ -268,6 +315,98 @@ fun DetailScreen(
                         watched = progress?.watched == true,
                         onClick = { onPlay(episode) },
                     )
+                }
+            }
+        }
+    }
+    if (editorOpen && isOwner) {
+        SeriesEditorPanel(
+            initialTitle = series.title,
+            initialDescription = series.description,
+            onCancel = { editorOpen = false },
+            onSave = { title, description ->
+                vm.updateSeriesLocally(series.id, title, description)
+                editorSaved = true
+                editorOpen = false
+            },
+        )
+    }
+    }
+}
+
+/**
+ * Панель редактора владельца: название и описание, пульт — стрелки + OK,
+ * Назад — отмена. Сохранение локальное (см. TvViewModel.updateSeriesLocally):
+ * на сервер правка уйдёт через Admin API, когда он появится.
+ */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun SeriesEditorPanel(
+    initialTitle: String,
+    initialDescription: String,
+    onCancel: () -> Unit,
+    onSave: (title: String, description: String) -> Unit,
+) {
+    var title by remember { mutableStateOf(initialTitle) }
+    var description by remember { mutableStateOf(initialDescription) }
+    val titleFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { titleFocus.requestFocus() } }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassSurface(
+            modifier = Modifier.width(960.dp),
+            shape = RoundedCornerShape(36.dp),
+            glow = true,
+        ) {
+            Column(Modifier.padding(horizontal = 44.dp, vertical = 36.dp)) {
+                Text("Редактор", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Правка сохранится локально на этом телевизоре и сразу покажется " +
+                        "в каталоге. На сервер она отправится через Admin API.",
+                    color = Pink.Muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(24.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Название") },
+                    singleLine = true,
+                    colors = authColors(),
+                    modifier = Modifier.width(872.dp).focusRequester(titleFocus),
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Описание") },
+                    minLines = 3,
+                    maxLines = 5,
+                    colors = authColors(),
+                    modifier = Modifier.width(872.dp),
+                )
+                if (title.isBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Название не может быть пустым",
+                        color = Pink.Error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Spacer(Modifier.height(28.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TvButton(
+                        label = "Сохранить",
+                        primary = true,
+                        onClick = {
+                            if (title.isNotBlank()) onSave(title, description)
+                        },
+                    )
+                    TvButton(label = "Отмена", onClick = onCancel)
                 }
             }
         }

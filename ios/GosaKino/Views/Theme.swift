@@ -25,7 +25,7 @@ enum Theme {
 
     /// Soft pink glow used behind heroes and the profile header.
     static var heroGlow: RadialGradient {
-        RadialGradient(colors: [accent.opacity(0.38), .clear],
+        RadialGradient(colors: [accent.opacity(0.13), .clear],
                        center: .topTrailing, startRadius: 0, endRadius: 420)
     }
 
@@ -46,7 +46,7 @@ extension View {
     /// Content card in real Liquid Glass (maximal glass everywhere):
     /// refractive material + specular top edge + chromatic hairline.
     func glassCard(radius: CGFloat = Theme.cardRadius) -> some View {
-        glassEffect(.regular.tint(Theme.accent.opacity(0.08)),
+        glassEffect(.regular.tint(Theme.accent.opacity(0.03)),
                     in: RoundedRectangle(cornerRadius: radius))
             .overlay(
                 RoundedRectangle(cornerRadius: radius)
@@ -60,11 +60,33 @@ extension View {
             .overlay(alignment: .top) {
                 Capsule()
                     .fill(LinearGradient(
-                        colors: [.clear, .white.opacity(0.55), .clear],
+                        colors: [.clear, .white.opacity(0.95), .clear],
+                        startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 2)
+                    .padding(.horizontal, radius)
+                    .padding(.top, 1)
+                    .blur(radius: 0.4)
+            }
+            .overlay(alignment: .topLeading) {
+                // iPhone-style specular sheen sweeping the top-left corner.
+                Ellipse()
+                    .fill(LinearGradient(
+                        colors: [.white.opacity(0.38), .white.opacity(0.10), .clear],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 180, height: 70)
+                    .blur(radius: 14)
+                    .offset(x: -40, y: -28)
+                    .mask(RoundedRectangle(cornerRadius: radius))
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [.clear, Theme.accent.opacity(0.45), .clear],
                         startPoint: .leading, endPoint: .trailing))
                     .frame(height: 1.5)
                     .padding(.horizontal, radius)
-                    .padding(.top, 1)
+                    .padding(.bottom, 1)
             }
             .shadow(color: Theme.accent.opacity(0.16), radius: 16, y: 6)
             .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
@@ -78,6 +100,20 @@ extension View {
                 : .regular.interactive(),
             in: Capsule()
         )
+        .overlay(Capsule().stroke(
+            LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.12),
+                                    Theme.accent.opacity(0.35)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing),
+            lineWidth: 1))
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(LinearGradient(colors: [.clear, .white.opacity(0.9), .clear],
+                                     startPoint: .leading, endPoint: .trailing))
+                .frame(height: 1.6)
+                .padding(.horizontal, 18).padding(.top, 1)
+                .blur(radius: 0.4)
+        }
+        .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
     }
 
     /// Round floating control (player, hero actions) in Liquid Glass.
@@ -88,6 +124,20 @@ extension View {
                 : .regular.interactive(),
             in: Circle()
         )
+        .overlay(Circle().stroke(
+            LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.10),
+                                    Theme.accent.opacity(0.4)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing),
+            lineWidth: 1))
+        .overlay(alignment: .topLeading) {
+            Ellipse()
+                .fill(.white.opacity(0.55))
+                .frame(width: 22, height: 10)
+                .blur(radius: 4)
+                .offset(x: 7, y: 4)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
     }
 }
 
@@ -97,15 +147,15 @@ struct AmbientBackground: View {
     var body: some View {
         ZStack {
             Theme.background
-            Circle().fill(Theme.accent.opacity(0.34))
+            Circle().fill(Theme.accent.opacity(0.10))
                 .frame(width: 420, height: 420)
                 .blur(radius: 110)
                 .offset(x: 150, y: -320)
-            Circle().fill(Color(red: 0.45, green: 0.20, blue: 0.75).opacity(0.30))
+            Circle().fill(Color(red: 0.45, green: 0.20, blue: 0.75).opacity(0.07))
                 .frame(width: 380, height: 380)
                 .blur(radius: 120)
                 .offset(x: -170, y: 260)
-            Circle().fill(Theme.accentBright.opacity(0.16))
+            Circle().fill(Theme.accentBright.opacity(0.05))
                 .frame(width: 300, height: 300)
                 .blur(radius: 100)
                 .offset(x: 120, y: 420)
@@ -152,12 +202,16 @@ struct PosterView: View {
     /// Own placeholder art: black-to-pink gradient, big initial, title.
     private var placeholderGradient: some View {
         LinearGradient(
-            colors: [Theme.surfaceRaised, Theme.accentDeep.opacity(0.85), .black],
+            colors: [Theme.surfaceRaised, Color(red: 0.08, green: 0.07, blue: 0.09),
+                     Theme.accentDeep.opacity(0.35), .black],
             startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     private var placeholder: some View {
         VStack(spacing: 6) {
+            Image(systemName: "film.fill")
+                .font(.system(size: min(width, height) * 0.16, weight: .semibold))
+                .foregroundStyle(Theme.accentBright.opacity(0.9))
             Text(String(title.prefix(1)).uppercased())
                 .font(.system(size: min(width, height) * 0.34, weight: .black,
                               design: .rounded))

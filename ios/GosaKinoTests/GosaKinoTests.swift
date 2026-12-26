@@ -54,9 +54,10 @@ final class GosaKinoTests: XCTestCase {
         XCTAssertEqual(cues[1].start, 60, accuracy: 0.001)
     }
 
-    func testDemoCatalogNotEmpty() {
-        XCTAssertFalse(DemoCatalog.series.isEmpty)
-        XCTAssertTrue(DemoCatalog.series.allSatisfy { $0.episodeCount > 0 })
+    @MainActor func testCatalogStartsEmptyNoDemo() {
+        // Demo series were removed by the owner: a fresh catalog is empty
+        // until the server / bot adds real series.
+        XCTAssertTrue(CatalogService().series.isEmpty)
     }
 
     func testOfflineLimitIsFiveGB() {

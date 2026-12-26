@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
           "Env: SERII_PORT SERII_BIND SERII_DB SERII_TZ_OFFSET_MIN\n"
           "     SERII_TELEGRAM_BOT_TOKEN SERII_TELEGRAM_ADMIN_ID\n"
           "     SERII_TELEGRAM_RESERVE_CHANNEL_ID\n"
-          "     SERII_BOOTSTRAP_TOKEN\n"
+          "     SERII_BOOTSTRAP_TOKEN SERII_BOT_LOGIN_SECRET\n"
           "First run: POST /api/v1/auth/bootstrap {username,password} creates the owner.\n");
       return 0;
     }
@@ -63,6 +63,9 @@ int main(int argc, char** argv) {
     cfg.port = envInt("SERII_PORT", 8090);
     cfg.bindAddr = envOr("SERII_BIND", "0.0.0.0");
     cfg.bootstrapToken = envOr("SERII_BOOTSTRAP_TOKEN", "");
+    cfg.botLoginSecret = envOr("SERII_BOT_LOGIN_SECRET", "");
+    if (cfg.botLoginSecret.empty())
+      cfg.botLoginSecret = envOr("GOSAKINO_BOT_LOGIN_SECRET", "");
     serii::HttpServer server(store, bot, cfg);
     g_server = &server;
     std::signal(SIGINT, onSignal);

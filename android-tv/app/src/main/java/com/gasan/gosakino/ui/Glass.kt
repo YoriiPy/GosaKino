@@ -50,17 +50,17 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
         Box(
             Modifier.size(900.dp).offset(x = 1050.dp, y = (-420).dp)
                 .liquidBlur(160.dp)
-                .background(Pink.Accent.copy(alpha = 0.30f), CircleShape)
+                .background(Pink.Accent.copy(alpha = 0.10f), CircleShape)
         )
         Box(
             Modifier.size(820.dp).offset(x = (-380).dp, y = 520.dp)
                 .liquidBlur(180.dp)
-                .background(Color(0xFF7A4FA3).copy(alpha = 0.28f), CircleShape)
+                .background(Color(0xFF7A4FA3).copy(alpha = 0.07f), CircleShape)
         )
         Box(
             Modifier.size(640.dp).offset(x = 620.dp, y = 760.dp)
                 .liquidBlur(160.dp)
-                .background(Pink.AccentSoft.copy(alpha = 0.14f), CircleShape)
+                .background(Pink.AccentSoft.copy(alpha = 0.05f), CircleShape)
         )
     }
 }
@@ -105,8 +105,8 @@ fun BoxScope.GlassLayers(focused: Boolean, style: GlassStyle, shape: Shape) {
         Modifier.matchParentSize().clip(shape).background(
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.18f * k),
-                    Color.White.copy(alpha = 0.07f * k),
+                    Color.White.copy(alpha = 0.26f * k),
+                    Color.White.copy(alpha = 0.09f * k),
                     Pink.Accent.copy(alpha = 0.06f * k),
                 )
             )
@@ -131,7 +131,7 @@ fun BoxScope.GlassLayers(focused: Boolean, style: GlassStyle, shape: Shape) {
             width = 1.dp,
             brush = Brush.linearGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.55f * k),
+                    Color.White.copy(alpha = 0.90f * k),
                     Color.White.copy(alpha = 0.14f * k),
                     Pink.Accent.copy(alpha = 0.50f * k),
                 )
@@ -141,15 +141,27 @@ fun BoxScope.GlassLayers(focused: Boolean, style: GlassStyle, shape: Shape) {
     )
     // Specular-блик по верхней кромке.
     Box(
-        Modifier.fillMaxWidth().height(1.5.dp).padding(horizontal = 22.dp).background(
+        Modifier.fillMaxWidth().height(2.dp).padding(horizontal = 22.dp).background(
             Brush.horizontalGradient(
                 listOf(
                     Color.Transparent,
-                    Color.White.copy(alpha = 0.80f * k),
+                    Color.White.copy(alpha = 0.95f * k),
                     Color.Transparent,
                 )
             )
         )
+    )
+    // Диагональный блик как на iPhone: светлое пятно сверху-слева.
+    Box(
+        Modifier.size(width = 260.dp, height = 90.dp)
+            .offset(x = (-60).dp, y = (-36).dp)
+            .liquidBlur(28.dp)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.34f * k), Color.Transparent)
+                ),
+                CircleShape,
+            )
     )
 }
 
@@ -183,9 +195,9 @@ fun GlassSurface(
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            Pink.Accent.copy(alpha = 0.28f),
-                            Color(0xFF7A4FA3).copy(alpha = 0.20f),
-                            Color(0xFF1B1020).copy(alpha = 0.55f),
+                            Pink.Accent.copy(alpha = 0.10f),
+                            Color(0xFF7A4FA3).copy(alpha = 0.07f),
+                            Color(0xFF0E0B0F).copy(alpha = 0.72f),
                         )
                     )
                 )

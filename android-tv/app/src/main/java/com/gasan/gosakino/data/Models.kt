@@ -54,6 +54,9 @@ data class Series(
     val latestEpisode: Episode? get() = allEpisodes.maxByOrNull { it.addedAtEpochDay }
 }
 
+/** Локальная правка названия/описания владельцем на этом устройстве. */
+data class SeriesOverride(val title: String, val description: String)
+
 /** Роль аккаунта GosaKino. Админ-меню — только [OWNER] (владелец). */
 enum class AccountRole { OWNER, VIEWER }
 
@@ -68,9 +71,14 @@ data class Account(
     val name: String,
     val inviteCode: String,
     val role: AccountRole = AccountRole.VIEWER,
+    val email: String? = null,
+    val passwordSalt: String? = null,
+    val passwordHash: String? = null,
+    val emailVerified: Boolean = false,
 ) {
     val isOwner: Boolean get() = role == AccountRole.OWNER
     val isAdmin: Boolean get() = isOwner
+    val isRegistered: Boolean get() = email != null && passwordHash != null
 }
 
 /** Позиция просмотра одной серии внутри аккаунта. */

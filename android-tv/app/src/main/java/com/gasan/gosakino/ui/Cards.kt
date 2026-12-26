@@ -125,6 +125,7 @@ fun WideCard(
             series.title,
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
@@ -132,6 +133,7 @@ fun WideCard(
             style = MaterialTheme.typography.bodySmall,
             color = Pink.Muted,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -169,6 +171,7 @@ fun PosterCard(
             style = MaterialTheme.typography.titleMedium,
             fontSize = 17.sp,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
@@ -176,6 +179,7 @@ fun PosterCard(
             style = MaterialTheme.typography.bodySmall,
             color = Pink.Muted,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -253,6 +257,7 @@ fun EpisodeCard(
             "${episode.number}. ${episode.title}",
             style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
@@ -266,6 +271,7 @@ fun EpisodeCard(
             style = MaterialTheme.typography.bodySmall,
             color = if (watched) Pink.AccentSoft else Pink.Muted,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

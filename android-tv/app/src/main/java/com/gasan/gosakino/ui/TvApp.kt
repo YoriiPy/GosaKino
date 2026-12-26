@@ -95,7 +95,7 @@ fun TvApp(vm: TvViewModel = viewModel()) {
         AmbientBackground()
         when {
             state.loading && state.catalog.isEmpty() -> Splash()
-            state.activeAccount == null -> ProfileGate(state, vm)
+            !state.loggedIn -> AuthGate(state, vm)
             else -> when (val r = route) {
                 is Route.Player -> {
                     val series = state.catalog.firstOrNull { it.id == r.seriesId }
@@ -146,7 +146,7 @@ fun TvApp(vm: TvViewModel = viewModel()) {
                                     onOpen = { route = Route.Detail(it.id) },
                                     onPlay = { s, ep -> route = Route.Player(s.id, ep.id) },
                                 )
-                                TvTab.CATALOG -> CatalogScreen(state) { route = Route.Detail(it.id) }
+                                TvTab.CATALOG -> CatalogScreen(state, vm) { route = Route.Detail(it.id) }
                                 TvTab.SEARCH -> SearchScreen(state) { route = Route.Detail(it.id) }
                                 TvTab.MY -> MyScreen(
                                     state = state,
@@ -335,7 +335,10 @@ private fun HomeScreen(
     val hero = state.catalog.firstOrNull { it.id == heroId }
         ?: state.heroSeries.firstOrNull()
         ?: state.catalog.firstOrNull()
-        ?: return
+    if (hero == null) {
+        EmptyCatalog(vm)
+        return
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -523,7 +526,7 @@ private fun Hero(
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-private fun CatalogScreen(state: TvUiState, onOpen: (Series) -> Unit) {
+private fun CatalogScreen(state: TvUiState, vm: TvViewModel, onOpen: (Series) -> Unit) {
     var kind by remember { mutableStateOf<TitleKind?>(null) }
     var genre by remember { mutableStateOf<String?>(null) }
     val filtered = TvLogic.byGenre(
@@ -562,7 +565,9 @@ private fun CatalogScreen(state: TvUiState, onOpen: (Series) -> Unit) {
             }
         }
         Spacer(Modifier.height(24.dp))
-        if (filtered.isEmpty()) {
+        if (state.catalog.isEmpty()) {
+            EmptyCatalog(vm, Modifier.weight(1f).fillMaxWidth())
+        } else if (filtered.isEmpty()) {
             EmptyText("Ничего не нашлось. Сбрось фильтр кнопкой «Все».")
         } else {
             LazyVerticalGrid(
@@ -650,7 +655,11 @@ private fun SearchScreen(state: TvUiState, onOpen: (Series) -> Unit) {
             )
             Spacer(Modifier.height(20.dp))
             if (results.isEmpty()) {
-                EmptyText("Ничего не нашлось по «$query».")
+                EmptyText(
+                    if (state.catalog.isEmpty())
+                        "Каталог пуст — добавь сериал через бота @VideoSoboyBot"
+                    else "Ничего не нашлось по «$query»."
+                )
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
@@ -692,8 +701,11 @@ private fun MyScreen(
         ) {
             item {
                 EmptyText(
-                    "Пока пусто. Нажми «Смотреть» на главной — тайтл сам попадёт сюда, " +
-                        "а прогресс будет ждать на том же месте."
+                    if (state.catalog.isEmpty())
+                        "Каталог пуст — добавь сериал через бота @VideoSoboyBot"
+                    else
+                        "Пока пусто. Нажми «Смотреть» на главной — тайтл сам попадёт сюда, " +
+                            "а прогресс будет ждать на том же месте."
                 )
             }
         }
@@ -778,7 +790,8 @@ private fun ProfileScreen(state: TvUiState, vm: TvViewModel) {
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
-                        if (state.activeAccount?.isOwner == true) "Владелец" else "Зритель",
+                        (if (state.activeAccount?.isOwner == true) "Владелец" else "Зритель") +
+                            (state.activeAccount?.email?.let { " · $it" } ?: ""),
                         color = Pink.AccentSoft, style = MaterialTheme.typography.bodyLarge,
                     )
                 }
@@ -831,6 +844,7 @@ private fun ProfileScreen(state: TvUiState, vm: TvViewModel) {
                     icon = Icons.Filled.Refresh,
                     onClick = { vm.reloadCatalog() },
                 )
+                TvButton(label = "Выйти из аккаунта", onClick = { vm.logout() })
                 TvButton(
                     label = if (confirmClear) "Точно сбросить прогресс?" else "Сбросить прогресс",
                     onClick = {
@@ -846,8 +860,8 @@ private fun ProfileScreen(state: TvUiState, vm: TvViewModel) {
         }
         item {
             Text(
-                "GosaKino TV 1.0.0 · каталог: " +
-                    if (BuildConfig.CATALOG_URL.isBlank()) "встроенный демо-каталог"
+                "GosaKino TV 1.1.0 · каталог: " +
+                    if (BuildConfig.CATALOG_URL.isBlank()) "сервер не задан, каталог пуст"
                     else BuildConfig.CATALOG_URL,
                 color = Pink.Muted,
                 style = MaterialTheme.typography.bodyMedium,
@@ -875,6 +889,45 @@ private fun StatCard(value: String, label: String) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             Text(value, color = Pink.Accent, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
             Text(label, color = Pink.Muted, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/**
+ * Пустой каталог: сервера нет, он упал или на нём ещё ничего нет.
+ * Не падаем и не показываем пустой экран: объясняем, где добавить тайтл,
+ * и даём кнопку обновления с фокусом для пульта.
+ */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun EmptyCatalog(vm: TvViewModel, modifier: Modifier = Modifier.fillMaxSize()) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        GlassSurface(shape = RoundedCornerShape(36.dp), glow = true) {
+            Column(
+                Modifier.padding(horizontal = 56.dp, vertical = 44.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "Каталог пуст — добавь сериал через бота @VideoSoboyBot",
+                    style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Отправь боту видео, оно появится здесь после синхронизации сервера.",
+                    color = Pink.Muted,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.height(32.dp))
+                TvButton(
+                    label = "Обновить каталог",
+                    icon = Icons.Filled.Refresh,
+                    primary = true,
+                    autofocus = true,
+                    onClick = { vm.reloadCatalog() },
+                )
+            }
         }
     }
 }

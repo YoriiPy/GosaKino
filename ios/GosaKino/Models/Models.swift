@@ -217,6 +217,13 @@ struct Account: Identifiable, Codable, Hashable {
     /// Admin menu is owner-only in the app; the server re-checks the role
     /// by its own token on every write and answers viewers 403.
     var role: String?
+    /// Registration (optional: old local profiles have none).
+    /// Only a salted SHA-256 hash is stored, never the password itself.
+    var email: String?
+    var passwordSalt: String?
+    var passwordHash: String?
+    var emailVerified: Bool?
+    var isRegistered: Bool { email != nil && passwordHash != nil }
     var isOwner: Bool { role == "owner" }
     var isAdmin: Bool { isOwner }
     var roleTitle: String { isOwner ? "владелец" : "зритель" }
@@ -380,78 +387,4 @@ enum CatalogDate {
         let sundayFirst = Calendar.current.component(.weekday, from: date)
         return (sundayFirst + 5) % 7 + 1
     }
-}
-
-// MARK: - Demo catalog
-// Legal public test streams only, clearly labelled demo, so player / speed /
-// tracks / quality / PiP / progress / offline can be checked before the
-// server catalog exists. Mirrors the Android demo set.
-
-enum DemoCatalog {
-    private static let hlsMux = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-    private static let hlsApple = "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
-    private static let mp4Bunny = "https://storage.googleapis.com/exoplayer-test-media-0/BigBuckBunny_320x180.mp4"
-    private static let mp4Sintel = "https://storage.googleapis.com/exoplayer-test-media-0/sintel.mp4"
-
-    /// Demo schedule dates are relative to today so the schedule screen
-    /// always has something on "today / this week".
-    private static func dateString(offsetDays: Int) -> String {
-        let date = Calendar.current.date(byAdding: .day, value: offsetDays,
-                                         to: Date()) ?? Date()
-        return ISO8601DateFormatter().string(from: date)
-    }
-    private static func weekday(offsetDays: Int) -> Int {
-        let date = Calendar.current.date(byAdding: .day, value: offsetDays,
-                                         to: Date()) ?? Date()
-        return CatalogDate.weekdayMondayFirst(date)
-    }
-
-    private static func eps(_ prefix: String, _ season: Int, _ count: Int,
-                            stream: String, file: String) -> [Episode] {
-        (1...count).map { n in
-            Episode(id: "\(prefix)-s\(season)e\(n)", seasonNumber: season, number: n,
-                    title: "Серия \(n)", durationMin: 42 + n,
-                    streamUrl: stream, downloadUrl: file)
-        }
-    }
-
-    static let series: [Series] = [
-        Series(id: "demo-pink", title: "Розовый город",
-               description: "Демо-сериал: проверка сезонов, серий, плеера и прогресса.",
-               year: 2026, rating: 8.7, genres: ["Драма", "Триллер"], isNew: true,
-               status: "ongoing", nextEpisodeDate: dateString(offsetDays: 0),
-               airWeekday: weekday(offsetDays: 0),
-               seasons: [Season(number: 1, episodes: eps("pink", 1, 6, stream: hlsMux, file: mp4Bunny)),
-                         Season(number: 2, episodes: eps("pink", 2, 4, stream: hlsMux, file: mp4Bunny))]),
-        Series(id: "demo-north", title: "Северный ветер",
-               description: "Демо-сериал: второй поток HLS, дорожки озвучки в плеере.",
-               year: 2025, rating: 8.1, genres: ["Приключения"], isNew: true,
-               status: "ongoing", nextEpisodeDate: dateString(offsetDays: 1),
-               airWeekday: weekday(offsetDays: 1),
-               seasons: [Season(number: 1, episodes: eps("north", 1, 8, stream: hlsApple, file: mp4Sintel))]),
-        Series(id: "demo-night", title: "Ночная смена",
-               description: "Демо-сериал для каталога, поиска и избранного.",
-               year: 2024, rating: 7.9, genres: ["Детектив", "Драма"],
-               status: "completed",
-               seasons: [Season(number: 1, episodes: eps("night", 1, 5, stream: hlsMux, file: mp4Sintel)),
-                         Season(number: 2, episodes: eps("night", 2, 5, stream: hlsApple, file: mp4Bunny)),
-                         Season(number: 3, episodes: eps("night", 3, 3, stream: hlsMux, file: mp4Bunny))]),
-        Series(id: "demo-space", title: "Тихая орбита",
-               description: "Демо-сериал: качество и субтитры выбираются по трекам потока.",
-               year: 2026, rating: 9.0, genres: ["Фантастика"], isNew: true,
-               status: "ongoing", nextEpisodeDate: dateString(offsetDays: 3),
-               airWeekday: weekday(offsetDays: 3),
-               seasons: [Season(number: 1, episodes: eps("space", 1, 6, stream: hlsApple, file: mp4Sintel))]),
-        Series(id: "demo-kitchen", title: "Кухня на районе",
-               description: "Демо-сериал для сетки каталога.",
-               year: 2023, rating: 7.4, genres: ["Комедия"],
-               status: "ongoing", nextEpisodeDate: dateString(offsetDays: 5),
-               airWeekday: weekday(offsetDays: 5),
-               seasons: [Season(number: 1, episodes: eps("kitchen", 1, 10, stream: hlsMux, file: mp4Bunny))]),
-        Series(id: "demo-river", title: "Река времени",
-               description: "Демо-сериал для офлайн-скачивания и лимита 5 ГБ.",
-               year: 2022, rating: 8.4, genres: ["Фэнтези", "Драма"],
-               status: "completed",
-               seasons: [Season(number: 1, episodes: eps("river", 1, 7, stream: hlsApple, file: mp4Bunny))]),
-    ]
 }

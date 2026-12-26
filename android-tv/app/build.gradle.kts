@@ -16,10 +16,11 @@ android {
         // Розовое свечение Glow системно работает с API 28, ниже — рамка + масштаб.
         minSdk = 21
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
-        // Пусто = встроенный демо-каталог. Свой сервер (тот же JSON, что у телефона):
+        // Пусто = пустой каталог (тайтлы добавляются через бота на сервер).
+        // Свой сервер (тот же JSON, что у телефона):
         // -PgosakinoCatalogUrl=https://example.com/api/catalog
         val catalogUrl = (project.findProperty("gosakinoCatalogUrl") as String?) ?: ""
         buildConfigField("String", "CATALOG_URL", "\"$catalogUrl\"")
@@ -69,5 +70,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.datastore.preferences)
+    // QR-код входа через бота (только core, без android-integration: рисуем сами).
+    implementation(libs.google.zxing.core)
     testImplementation(libs.junit)
 }

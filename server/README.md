@@ -7,7 +7,7 @@ C++17, SQLite, без пуша, без секретов в коде. Видео 
 
 ```bash
 make            # serii-server (нужны g++, libssl-dev, libsqlite3 runtime или -dev)
-make test       # 150 проверок ядра
+make test       # 182 проверки ядра
 cp config.example.env .env   # заполнить своими значениями, секреты только в env
 set -a; . ./.env; set +a
 ./serii-server
@@ -88,7 +88,9 @@ SxxExx, разделители `. _ -` превращаются в пробел�
 
 Публичные: `GET /health`, `POST /auth/bootstrap`, `POST /auth/register`
 (`invite_code,username,password`), `POST /auth/login`
-(`username,password,device_id,device_name`).
+(`username,password,device_id,device_name`), вход через бота
+`POST /auth/bot-login/start`, `GET /auth/bot-login/status?code=`
+(`confirm` — только бэкенд бота, см. раздел ниже).
 
 Аккаунт: `POST /auth/logout`, `GET /me` (в ответе `is_owner`/`is_admin` —
 по нему приложения показывают админ-меню), `POST /invites` (владелец),
@@ -125,6 +127,78 @@ telegram_file_id, quality, voice}]}]`. Весь макет валидирует�
 Ошибки: `{"error":"код","message":"..."}` + HTTP-статус
 (401 нет сессии, 403 не владелец/выключен, 404, 409 лимиты/конфликты,
 410 истёк код, 422 не разобралось, 429 лимит уведомлений, 502 источник недоступен).
+
+## Конвейер загрузки 50 ГБ (ingest_queue)
+
+Большой исходник не качается весь и не хранится на сервере: качества идут
+строго по очереди `240 → 360 → 480 → 720 → 1080 → 1440 → 2160`, одна
+активная задача на весь конвейер (параллельных загрузок нет — диск и RAM
+ограничены). Воркер (видеобот) работает так: скачал одно качество →
+опубликовал его в Telegram-канал → `complete` с `file_id` (сервер создаёт
+variant серии) → удалил локальный файл → следующее качество той же задачи.
+Только владелец (`owner`), зрителю 403 `owner_only`.
+
+- `POST /api/v1/admin/conveyor {episode_id, title, source_url, qualities?}` —
+  поставить задачу. `qualities` необязателен (по умолчанию вся лестница),
+  можно подмножество числами или строками (`720`, `"720p"`, `"4K"`); порядок
+  в запросе не важен, сервер сортирует по лестнице, дубли убирает, качество
+  вне лестницы — 400.
+- `GET /api/v1/admin/conveyor` — список задач + `active_task_id`. У задачи:
+  `status` (`queued|downloading|paused|done`), `pending_qualities`,
+  `done_qualities`, `current_quality`, `downloaded_percent`,
+  `partial_deleted`, `attempts`, `last_error`.
+- `POST /api/v1/admin/conveyor/next` — занять самую старую `queued`/`paused`
+  задачу (`status=downloading`, ответ `{claimed:true, task, quality}`). Если
+  задача уже качается, второй не стартует: ответ `{claimed:false, task:
+  <активная>}`. Очередь пуста — `{claimed:false, task:null}`.
+- `POST /api/v1/admin/conveyor/complete {task_id, telegram_file_id, quality,
+  voice?, language?, file_size?, mime?}` — опубликовать скачанное качество:
+  создаётся telegram-variant серии (`quality` вида `720p`), качество уходит
+  из `pending` в `done`, ответ содержит `variant`, `next_quality` и
+  `delete_local_file:true` — локальный файл воркер удаляет сразу после
+  публикации, затем качает `next_quality` той же задачи. Качество не по
+  порядку — 409 `quality_out_of_order`. После последнего качества задача
+  `done`.
+- `POST /api/v1/admin/conveyor/fail {task_id, reason: disk_full|error,
+  downloaded_percent}` — сбой посреди загрузки. `disk_full` (например, диск
+  кончился на 60%): недокачанный файл воркер удаляет, задача уходит в
+  `paused`, `partial_deleted:true`, уже опубликованные качества остаются
+  опубликованными и не перекачиваются; продолжение — следующий `next`
+  возобновляет задачу с `resume_quality` (первое неопубликованное).
+  `error` — задача возвращается в `queued` на повтор. Сервер сам файлы не
+  трогает: удаление partial/локального файла — обязанность воркера, сервер
+  фиксирует факт и отдаёт `delete_partial_file:true`/`delete_local_file:true`.
+
+## Вход через бота (bot-login) и QR на ТВ
+
+Вход без пароля с телевизора/приложения: приложение показывает код/QR,
+пользователь подтверждает в боте, приложение забирает сессию опросом.
+
+- `POST /api/v1/auth/bot-login/start` (публично, можно
+  `{device_id, device_name}`) → `{code, deep_link:
+  "https://t.me/VideoSoboyBot?start=gosakino_<code>", expires, ttl_sec:600}`.
+  Код живёт 10 минут и хранится только SHA-256-хэшем (как приглашения и
+  коды привязки).
+- **QR на ТВ кодирует ровно этот `deep_link`** — отдельного QR-эндпоинта нет:
+  клиент рисует QR из `deep_link` ответа `start`, телефон сканирует и
+  открывает бота с payload `gosakino_<code>`.
+- `POST /api/v1/auth/bot-login/confirm {code, telegram_id, name}` — вызывает
+  бэкенд бота с настоящим `from.id` отправителя (payload можно передавать с
+  префиксом `gosakino_`). Подтвердить может только admin Telegram ID
+  (`SERII_TELEGRAM_ADMIN_ID`, проверка `isTelegramAdmin`) или владелец,
+  уже привязанный в Telegram; чужой `telegram_id` — 403, код остаётся
+  `pending`. Аккаунт: привязанный к этому Telegram → он; иначе аккаунт
+  владельца привязывается к этому Telegram ID; если пользователей ещё нет,
+  создаётся владелец. Ответ — `{token, user, expires_at, status:"confirmed"}`
+  (сессия обычная, лимит 3 устройств действует).
+- `GET /api/v1/auth/bot-login/status?code=<code>` → `{status:"pending"}` |
+  `{status:"confirmed", user, token}` — токен отдаётся ровно один раз
+  (повторный опрос: `confirmed` без токена) и только в пределах TTL |
+  `{status:"expired"}` (истёк или такого кода нет — неотличимо).
+- ⚠️ `telegram_id` в `confirm` доверяется вызывающему: если сервер доступен
+  не только боту, задайте `SERII_BOT_LOGIN_SECRET` — тогда `confirm`
+  требует заголовок `X-Bot-Secret` с этим значением (бот шлёт его из своего
+  env). Без секрета держите `confirm` во внутренней сети.
 
 ## Честные ограничения v1.0.0
 

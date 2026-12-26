@@ -77,10 +77,11 @@
 - Без WorkManager/уведомлений/офлайна: телевизор смотрит по сети.
 - R8 + shrinkResources в release, ленивые ряды/сетки, блюр один на экран.
 
-## Каталог: демо и свой сервер
+## Каталог: свой сервер
 
-Без сервера — встроенный демо-каталог на открытых тестовых HLS/MP4-потоках
-(тот же, что на телефоне). Свой каталог — тот же JSON-контракт, что у
+Без сервера каталог пустой: приложение честно показывает пустое состояние
+(«Каталог пуст — добавь сериал через бота @VideoSoboyBot»), встроенных
+тайтлов нет. Свой каталог — тот же JSON-контракт, что у
 телефонной версии (`posterUrl`/`backdropUrl` поддерживаются):
 
 ```
@@ -105,7 +106,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 app/src/main/java/com/gasan/gosakino/
   MainActivity.kt        вход, одна Activity
   data/Models.kt         Series/Episode/Account/Progress (общий контракт с телефоном)
-  data/CatalogRepository.kt  JSON-каталог сервера + демо-каталог
+  data/CatalogRepository.kt  JSON-каталог сервера (нет сервера — пустой список)
   data/Store.kt          DataStore: профили, прогресс, закладки, оценки
   ui/Theme.kt            чёрный + розовый, TV-типографика
   ui/Glass.kt            Liquid Glass TV: ambient, RenderEffect-блюр, панели

@@ -35,11 +35,15 @@ enum AppTab: Hashable {
 /// Главная · Поиск · Расписание · Я смотрю · Профиль.
 /// The tab bar itself is system Liquid Glass on iOS 26.
 struct RootView: View {
+    @EnvironmentObject private var store: Store
     @State private var tab: AppTab = .home
     /// Genre picked on Home, applied as a filter in Search.
     @State private var searchGenre: String?
 
     var body: some View {
+        if !store.isLoggedIn {
+            AuthView()
+        } else {
         TabView(selection: $tab) {
             Tab("Главная", systemImage: "house.fill", value: AppTab.home) {
                 HomeView(
@@ -67,6 +71,7 @@ struct RootView: View {
             }
         }
         .background(AmbientBackground())
+        }
     }
 }
 

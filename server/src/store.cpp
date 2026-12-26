@@ -168,6 +168,39 @@ CREATE TABLE IF NOT EXISTS gk_file_cache(source_key TEXT NOT NULL,
   file_id TEXT NOT NULL,width INTEGER NOT NULL DEFAULT 0,
   height INTEGER NOT NULL DEFAULT 0,duration INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,PRIMARY KEY(source_key,quality));
+-- 50 GB ingest conveyor: one downloading task at a time, qualities in order.
+-- pending/done are CSV of heights (240,360,...); current_quality is the one
+-- being downloaded now and stays in pending until published.
+CREATE TABLE IF NOT EXISTS ingest_queue(
+  id INTEGER PRIMARY KEY,
+  episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL,
+  qualities TEXT NOT NULL, pending_qualities TEXT NOT NULL,
+  done_qualities TEXT NOT NULL DEFAULT '',
+  current_quality INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'queued'
+    CHECK(status IN ('queued','downloading','paused','done','failed')),
+  downloaded_percent REAL NOT NULL DEFAULT 0,
+  partial_deleted INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_ingest_queue_status ON ingest_queue(status,id);
+-- Login via bot: code stored only as SHA-256 hash (like invites/link codes).
+-- token_cipher is the session token XORed with SHA-256(code): the DB alone
+-- does not reveal it, the TV polling with the code gets it exactly once,
+-- then the cipher is wiped.
+CREATE TABLE IF NOT EXISTS bot_login_codes(
+  code_hash TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK(status IN ('pending','confirmed')),
+  telegram_id INTEGER NOT NULL DEFAULT 0, user_id INTEGER NOT NULL DEFAULT 0,
+  device_id TEXT NOT NULL DEFAULT 'bot-login',
+  device_name TEXT NOT NULL DEFAULT '',
+  token_cipher TEXT NOT NULL DEFAULT '',
+  token_delivered INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  confirmed_at INTEGER NOT NULL DEFAULT 0);
 )SQL");
   // Migration for databases created before the admin layout fields existed.
   auto cols = db_.query("PRAGMA table_info(shows)");
@@ -271,11 +304,20 @@ Res Store::login(const std::string& username, const std::string& password,
   std::string hash = pbkdf2Hex(password, colStr(*r, "password_salt"), (int)colInt(*r, "pbkdf2_iter", 100000));
   if (!constTimeEq(hash, colStr(*r, "password_hash"))) return Res::err(401, "bad_credentials");
   if (colStr(*r, "role") == "disabled") return Res::err(403, "account_disabled");
-  int64_t uid = colInt(*r, "id");
-  db_.run("DELETE FROM sessions WHERE user_id=? AND expires_at<?", {uid, now});
-  auto existing = db_.one("SELECT id FROM sessions WHERE user_id=? AND device_id=?", {uid, deviceId});
+  auto u = userById(colInt(*r, "id"));
+  return createSession(*u, deviceId, deviceName, now);
+}
+
+Res Store::createSession(const User& user, const std::string& deviceId,
+                         const std::string& deviceName, int64_t now) {
+  // Caller holds db_.lock() (recursive) and has authenticated the user.
+  if (deviceId.empty()) return Res::err(400, "device_id_required");
+  if (!user.active()) return Res::err(403, "account_disabled");
+  db_.run("DELETE FROM sessions WHERE user_id=? AND expires_at<?", {user.id, now});
+  auto existing = db_.one("SELECT id FROM sessions WHERE user_id=? AND device_id=?",
+                          {user.id, deviceId});
   if (!existing) {
-    auto cnt = db_.one("SELECT COUNT(*) c FROM sessions WHERE user_id=?", {uid});
+    auto cnt = db_.one("SELECT COUNT(*) c FROM sessions WHERE user_id=?", {user.id});
     if (cnt && colInt(*cnt, "c") >= kMaxDevices)
       return Res::err(409, "devices_limit", "max 3 devices; revoke a session first");
   }
@@ -284,11 +326,11 @@ Res Store::login(const std::string& username, const std::string& password,
           " VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,device_id) DO UPDATE SET"
           " token_hash=excluded.token_hash, device_name=excluded.device_name,"
           " last_seen_at=excluded.last_seen_at, expires_at=excluded.expires_at",
-          {uid, sha256Hex(token), deviceId, deviceName, now, now, now + kSessionTtlSec});
-  auto u = userById(uid);
+          {user.id, sha256Hex(token), deviceId, deviceName, now, now,
+           now + kSessionTtlSec});
   Json j = Json::object();
   j.obj["token"] = Json(token);
-  j.obj["user"] = userJson(*u);
+  j.obj["user"] = userJson(user);
   j.obj["expires_at"] = Json(isoUtc(now + kSessionTtlSec));
   return Res::ok(j);
 }
@@ -1348,6 +1390,390 @@ Res Store::scheduleDelete(const User& actor, int64_t id) {
   if (!db_.run("DELETE FROM gk_schedule WHERE id=?", {id}))
     return Res::err(404, "schedule_not_found");
   return Res::ok(Json::object({{"ok", Json(true)}}));
+}
+
+// ---------------- ingest conveyor + bot login ----------------
+namespace {
+// Canonical quality ladder: strictly this order, never in parallel.
+const int kConveyorQualities[] = {240, 360, 480, 720, 1080, 1440, 2160};
+bool conveyorQualityOk(int q) {
+  for (int v : kConveyorQualities) if (v == q) return true;
+  return false;
+}
+// Accepts 720, "720", "720p", "4K"/"2160p". 0 = unparsable.
+int parseQualityValue(const Json& v) {
+  if (v.type == Json::Type::Num) return (int)v.n;
+  if (v.type != Json::Type::Str) return 0;
+  std::string s = toLower(trim(v.s));
+  if (s == "4k" || s == "uhd") return 2160;
+  if (!s.empty() && s.back() == 'p') s.pop_back();
+  try { return std::stoi(s); } catch (...) { return 0; }
+}
+std::vector<int> csvQualities(const std::string& csv) {
+  std::vector<int> out;
+  for (auto& part : split(csv, ','))
+    if (!trim(part).empty()) { try { out.push_back(std::stoi(trim(part))); } catch (...) {} }
+  return out;
+}
+std::string qualitiesCsv(const std::vector<int>& qs) {
+  std::string out;
+  for (int q : qs) { if (!out.empty()) out += ","; out += std::to_string(q); }
+  return out;
+}
+Json qualitiesJson(const std::vector<int>& qs) {
+  Json arr = Json::array();
+  for (int q : qs) arr.arr.push_back(Json((int64_t)q));
+  return arr;
+}
+Json conveyorTaskJson(const Row& r) {
+  auto pending = csvQualities(colStr(r, "pending_qualities"));
+  auto done = csvQualities(colStr(r, "done_qualities"));
+  Json j = Json::object();
+  j.obj["id"] = Json(colInt(r, "id"));
+  j.obj["task_id"] = Json(colInt(r, "id"));
+  j.obj["episode_id"] = Json(colInt(r, "episode_id"));
+  j.obj["title"] = Json(colStr(r, "title"));
+  j.obj["source_url"] = Json(colStr(r, "source_url"));
+  j.obj["status"] = Json(colStr(r, "status"));
+  j.obj["qualities"] = qualitiesJson(csvQualities(colStr(r, "qualities")));
+  j.obj["pending_qualities"] = qualitiesJson(pending);
+  j.obj["remaining_qualities"] = qualitiesJson(pending);
+  j.obj["done_qualities"] = qualitiesJson(done);
+  int64_t cur = colInt(r, "current_quality");
+  j.obj["current_quality"] = cur ? Json(cur) : Json(nullptr);
+  j.obj["next_quality"] = pending.empty() ? Json(nullptr) : Json((int64_t)pending[0]);
+  j.obj["downloaded_percent"] = Json(colNum(r, "downloaded_percent"));
+  j.obj["partial_deleted"] = Json(colInt(r, "partial_deleted") != 0);
+  j.obj["last_error"] = Json(colStr(r, "last_error"));
+  j.obj["attempts"] = Json(colInt(r, "attempts"));
+  j.obj["created_at"] = Json(isoUtc(colInt(r, "created_at")));
+  j.obj["updated_at"] = Json(isoUtc(colInt(r, "updated_at")));
+  return j;
+}
+// Session token at rest in bot_login_codes: XOR with SHA-256(code), hex.
+// Only whoever holds the code (the TV polling status) can recover it.
+std::string tokenCipher(const std::string& token, const std::string& code) {
+  std::string keyHex = sha256Hex(code);
+  std::string out;
+  char buf[3];
+  for (size_t i = 0; i < token.size(); i++) {
+    unsigned int kb = 0;
+    std::sscanf(keyHex.c_str() + (i % 32) * 2, "%2x", &kb);
+    std::snprintf(buf, sizeof(buf), "%02x", (unsigned char)token[i] ^ kb);
+    out += buf;
+  }
+  return out;
+}
+std::string tokenDecipher(const std::string& cipherHex, const std::string& code) {
+  std::string keyHex = sha256Hex(code), out;
+  for (size_t i = 0; i + 1 < cipherHex.size(); i += 2) {
+    unsigned int cb = 0, kb = 0;
+    std::sscanf(cipherHex.c_str() + i, "%2x", &cb);
+    std::sscanf(keyHex.c_str() + ((i / 2) % 32) * 2, "%2x", &kb);
+    out += (char)(cb ^ kb);
+  }
+  return out;
+}
+}  // namespace
+
+Res Store::conveyorEnqueue(const User& actor, const Json& in, int64_t now) {
+  auto lk = db_.lock();
+  if (!actor.isOwner()) return Res::err(403, "owner_only");
+  now = at(now);
+  int64_t episodeId = in.getInt("episode_id");
+  if (episodeId <= 0) return Res::err(400, "episode_id_required");
+  if (!db_.one("SELECT id FROM episodes WHERE id=?", {episodeId}))
+    return Res::err(404, "episode_not_found");
+  std::string sourceUrl = trim(in.getStr("source_url", in.getStr("url")));
+  if (sourceUrl.empty() || extractFirstUrl(sourceUrl) != sourceUrl)
+    return Res::err(400, "bad_source_url", "source_url must be one http(s) URL");
+  std::vector<int> qualities;
+  const Json* qIn = in.find("qualities");
+  if (!qIn) {
+    for (int q : kConveyorQualities) qualities.push_back(q);
+  } else {
+    if (!qIn->isArr() || qIn->arr.empty())
+      return Res::err(400, "bad_qualities", "qualities: [240,360,480,720,1080,1440,2160]");
+    for (auto& item : qIn->arr) {
+      int q = parseQualityValue(item);
+      if (!conveyorQualityOk(q))
+        return Res::err(400, "bad_quality", "allowed: 240 360 480 720 1080 1440 2160");
+      if (std::find(qualities.begin(), qualities.end(), q) == qualities.end())
+        qualities.push_back(q);
+    }
+    // Ladder order always wins over input order: 240 first, 2160 last.
+    std::sort(qualities.begin(), qualities.end(), [](int a, int b) {
+      auto rank = [](int q) {
+        for (int i = 0; i < 7; i++) if (kConveyorQualities[i] == q) return i;
+        return 99;
+      };
+      return rank(a) < rank(b);
+    });
+  }
+  std::string csv = qualitiesCsv(qualities);
+  db_.run("INSERT INTO ingest_queue(episode_id,title,source_url,qualities,"
+          "pending_qualities,status,created_by,created_at,updated_at)"
+          " VALUES(?,?,?,?,?,'queued',?,?,?)",
+          {episodeId, trim(in.getStr("title")), sourceUrl, csv, csv, actor.id, now, now});
+  auto r = db_.one("SELECT * FROM ingest_queue WHERE id=?", {db_.lastId()});
+  Json j = conveyorTaskJson(*r);
+  j.obj["task"] = conveyorTaskJson(*r);
+  return Res::ok(j, 201);
+}
+
+Res Store::conveyorList(const User& actor) {
+  auto lk = db_.lock();
+  if (!actor.isOwner()) return Res::err(403, "owner_only");
+  Json arr = Json::array();
+  int64_t active = 0;
+  for (auto& r : db_.query("SELECT * FROM ingest_queue ORDER BY id LIMIT 200")) {
+    if (colStr(r, "status") == "downloading") active = colInt(r, "id");
+    arr.arr.push_back(conveyorTaskJson(r));
+  }
+  Json j = Json::object();
+  j.obj["tasks"] = arr;
+  j.obj["active_task_id"] = active ? Json(active) : Json(nullptr);
+  return Res::ok(j);
+}
+
+Res Store::conveyorNext(const User& actor, int64_t now) {
+  auto lk = db_.lock();
+  if (!actor.isOwner()) return Res::err(403, "owner_only");
+  now = at(now);
+  // One active task at a time: a second claim returns the running task
+  // instead of starting another download (disk/RAM stay bounded).
+  if (auto active = db_.one(
+          "SELECT * FROM ingest_queue WHERE status='downloading' ORDER BY id LIMIT 1")) {
+    Json j = Json::object();
+    j.obj["claimed"] = Json(false);
+    j.obj["active"] = Json(true);
+    j.obj["task"] = conveyorTaskJson(*active);
+    return Res::ok(j);
+  }
+  while (true) {
+    auto next = db_.one("SELECT * FROM ingest_queue WHERE status IN ('queued','paused')"
+                        " ORDER BY id LIMIT 1");
+    if (!next) {
+      Json j = Json::object();
+      j.obj["claimed"] = Json(false);
+      j.obj["active"] = Json(false);
+      j.obj["task"] = Json(nullptr);
+      return Res::ok(j);
+    }
+    auto pending = csvQualities(colStr(*next, "pending_qualities"));
+    if (pending.empty()) {  // defensive: nothing left -> done, look further
+      db_.run("UPDATE ingest_queue SET status='done',current_quality=0,updated_at=? WHERE id=?",
+              {now, colInt(*next, "id")});
+      continue;
+    }
+    db_.run("UPDATE ingest_queue SET status='downloading',current_quality=?,"
+            "downloaded_percent=0,partial_deleted=0,updated_at=? WHERE id=?",
+            {(int64_t)pending[0], now, colInt(*next, "id")});
+    auto r = db_.one("SELECT * FROM ingest_queue WHERE id=?", {colInt(*next, "id")});
+    Json j = Json::object();
+    j.obj["claimed"] = Json(true);
+    j.obj["active"] = Json(true);
+    j.obj["task"] = conveyorTaskJson(*r);
+    j.obj["quality"] = Json((int64_t)pending[0]);
+    return Res::ok(j);
+  }
+}
+
+Res Store::conveyorComplete(const User& actor, const Json& in, int64_t now) {
+  auto lk = db_.lock();
+  if (!actor.isOwner()) return Res::err(403, "owner_only");
+  now = at(now);
+  int64_t taskId = in.getInt("task_id", in.getInt("id"));
+  auto task = db_.one("SELECT * FROM ingest_queue WHERE id=?", {taskId});
+  if (!task) return Res::err(404, "task_not_found");
+  if (colStr(*task, "status") != "downloading")
+    return Res::err(409, "task_not_downloading", "claim it via conveyor/next first");
+  std::string fileId = trim(in.getStr("telegram_file_id", in.getStr("file_id")));
+  if (fileId.empty()) return Res::err(400, "telegram_file_id_required");
+  int current = (int)colInt(*task, "current_quality");
+  int quality = current;
+  if (const Json* q = in.find("quality")) quality = parseQualityValue(*q);
+  if (quality != current)
+    return Res::err(409, "quality_out_of_order",
+                    "qualities go strictly in order; current is " +
+                        std::to_string(current));
+  // Publish first, only then mark done: a crash between the two re-publishes
+  // the same variant (upsert), never loses a finished quality.
+  Json vIn = Json::object();
+  vIn.obj["source_type"] = Json("telegram");
+  vIn.obj["telegram_file_id"] = Json(fileId);
+  vIn.obj["quality"] = Json(std::to_string(quality) + "p");
+  vIn.obj["voice"] = Json(in.getStr("voice"));
+  vIn.obj["language"] = Json(in.getStr("language", "ru"));
+  vIn.obj["file_size"] = Json(in.getInt("file_size"));
+  vIn.obj["mime"] = Json(in.getStr("mime", "video/mp4"));
+  vIn.obj["telegram_channel_id"] = Json(in.getInt("telegram_channel_id"));
+  vIn.obj["telegram_message_id"] = Json(in.getInt("telegram_message_id"));
+  Res vr = upsertVariant(actor, colInt(*task, "episode_id"), vIn);
+  if (vr.status >= 400) return vr;
+  auto pending = csvQualities(colStr(*task, "pending_qualities"));
+  auto done = csvQualities(colStr(*task, "done_qualities"));
+  pending.erase(std::remove(pending.begin(), pending.end(), quality), pending.end());
+  if (std::find(done.begin(), done.end(), quality) == done.end()) done.push_back(quality);
+  bool finished = pending.empty();
+  db_.run("UPDATE ingest_queue SET pending_qualities=?,done_qualities=?,"
+          "current_quality=?,status=?,downloaded_percent=0,partial_deleted=0,"
+          "last_error='',updated_at=? WHERE id=?",
+          {qualitiesCsv(pending), qualitiesCsv(done),
+           (int64_t)(finished ? 0 : pending[0]),
+           std::string(finished ? "done" : "downloading"), now, taskId});
+  auto r = db_.one("SELECT * FROM ingest_queue WHERE id=?", {taskId});
+  Json j = conveyorTaskJson(*r);
+  j.obj["task"] = conveyorTaskJson(*r);
+  j.obj["variant"] = vr.body;
+  j.obj["published_quality"] = Json((int64_t)quality);
+  // Worker contract: delete the local file now, then download next_quality
+  // (same task, still the only active one) or claim the next task.
+  j.obj["delete_local_file"] = Json(true);
+  return Res::ok(j);
+}
+
+Res Store::conveyorFail(const User& actor, const Json& in, int64_t now) {
+  auto lk = db_.lock();
+  if (!actor.isOwner()) return Res::err(403, "owner_only");
+  now = at(now);
+  int64_t taskId = in.getInt("task_id", in.getInt("id"));
+  auto task = db_.one("SELECT * FROM ingest_queue WHERE id=?", {taskId});
+  if (!task) return Res::err(404, "task_not_found");
+  if (colStr(*task, "status") != "downloading")
+    return Res::err(409, "task_not_downloading");
+  std::string reason = toLower(trim(in.getStr("reason", "error")));
+  if (reason != "disk_full" && reason != "error")
+    return Res::err(400, "bad_reason", "reason: disk_full|error");
+  double percent = in.getNum("downloaded_percent", in.getNum("percent"));
+  if (percent < 0) percent = 0;
+  if (percent > 100) percent = 100;
+  // disk_full (e.g. died at 60%): the partial file is deleted by the worker,
+  // the task pauses, published qualities stay published, and the resume
+  // re-downloads only the current + remaining qualities.
+  bool partialDeleted = in.getBool("partial_deleted", reason == "disk_full");
+  std::string status = reason == "disk_full" ? "paused" : "queued";
+  db_.run("UPDATE ingest_queue SET status=?,downloaded_percent=?,partial_deleted=?,"
+          "last_error=?,attempts=attempts+1,updated_at=? WHERE id=?",
+          {status, percent, (int64_t)(partialDeleted ? 1 : 0), reason, now, taskId});
+  auto r = db_.one("SELECT * FROM ingest_queue WHERE id=?", {taskId});
+  Json j = conveyorTaskJson(*r);
+  j.obj["task"] = conveyorTaskJson(*r);
+  j.obj["reason"] = Json(reason);
+  j.obj["delete_partial_file"] = Json(true);
+  j.obj["resume_quality"] = Json(colInt(*r, "current_quality"));
+  return Res::ok(j);
+}
+
+Res Store::botLoginStart(const Json& in, int64_t now) {
+  auto lk = db_.lock();
+  now = at(now);
+  db_.run("DELETE FROM bot_login_codes WHERE expires_at<?", {now});
+  auto cnt = db_.one("SELECT COUNT(*) c FROM bot_login_codes WHERE status='pending'");
+  if (cnt && colInt(*cnt, "c") >= 100)
+    return Res::err(429, "too_many_login_codes", "try again in a few minutes");
+  std::string code = randomHex(8);  // 16 hex chars, shown once, stored hashed
+  std::string deviceId = trim(in.getStr("device_id", "bot-login"));
+  if (deviceId.empty() || deviceId.size() > 64) deviceId = "bot-login";
+  db_.run("INSERT INTO bot_login_codes(code_hash,device_id,device_name,created_at,expires_at)"
+          " VALUES(?,?,?,?,?)",
+          {sha256Hex(code), deviceId, in.getStr("device_name"), now, now + kBotLoginTtlSec});
+  Json j = Json::object();
+  j.obj["code"] = Json(code);
+  // The TV QR encodes exactly this deep_link; no separate QR endpoint.
+  j.obj["deep_link"] = Json("https://t.me/VideoSoboyBot?start=gosakino_" + code);
+  j.obj["expires"] = Json(isoUtc(now + kBotLoginTtlSec));
+  j.obj["expires_at"] = Json(isoUtc(now + kBotLoginTtlSec));
+  j.obj["ttl_sec"] = Json(kBotLoginTtlSec);
+  j.obj["status"] = Json("pending");
+  return Res::ok(j, 201);
+}
+
+Res Store::botLoginConfirm(const Json& in, int64_t now) {
+  auto lk = db_.lock();
+  now = at(now);
+  std::string code = trim(in.getStr("code"));
+  // The bot passes the payload after gosakino_ or the whole start payload.
+  if (startsWith(code, "gosakino_")) code = code.substr(9);
+  int64_t telegramId = in.getInt("telegram_id", in.getInt("telegram_user_id"));
+  auto row = db_.one("SELECT * FROM bot_login_codes WHERE code_hash=?", {sha256Hex(code)});
+  if (!row) return Res::err(404, "login_code_not_found");
+  if (colInt(*row, "expires_at") < now) return Res::err(410, "login_code_expired");
+  if (colStr(*row, "status") == "confirmed")
+    return Res::err(409, "login_code_already_confirmed");
+  // Only the admin Telegram id or the linked owner may confirm. A stranger
+  // gets 403 and the code stays pending for the real owner.
+  auto linked = userByTelegram(telegramId);
+  bool allowed = telegramId != 0 &&
+                 (isTelegramAdmin(telegramId) || (linked && linked->isOwner()));
+  if (!allowed)
+    return Res::err(403, "admin_only",
+                    "bot login can be confirmed only by the GosaKino admin/owner");
+  std::optional<User> user = linked;
+  if (!user) {
+    if (auto ownerRow = db_.one("SELECT id FROM users WHERE role='owner' ORDER BY id LIMIT 1"))
+      user = userById(colInt(*ownerRow, "id"));
+  }
+  if (!user) {
+    // First run ever: the admin confirming creates the owner account.
+    Res created = createUserInternal("tg_" + std::to_string(telegramId), randomHex(16),
+                                     trim(in.getStr("name")), "owner", now);
+    if (created.status >= 400) return created;
+    user = userById(created.body.getInt("id"));
+  }
+  if (!user->active()) return Res::err(403, "account_disabled");
+  // Link (or re-link) this Telegram id to the account; one Telegram id
+  // belongs to exactly one account.
+  db_.run("UPDATE users SET telegram_chat_id=0 WHERE telegram_chat_id=? AND id<>?",
+          {telegramId, user->id});
+  db_.run("UPDATE users SET telegram_chat_id=? WHERE id=?", {telegramId, user->id});
+  if (!trim(in.getStr("name")).empty() && user->displayName.empty())
+    db_.run("UPDATE users SET display_name=? WHERE id=?", {trim(in.getStr("name")), user->id});
+  user = userById(user->id);
+  Res session = createSession(*user, colStr(*row, "device_id", "bot-login"),
+                              colStr(*row, "device_name"), now);
+  if (session.status >= 400) return session;  // e.g. 3 devices: code stays pending
+  db_.run("UPDATE bot_login_codes SET status='confirmed',telegram_id=?,user_id=?,"
+          "token_cipher=?,confirmed_at=? WHERE code_hash=?",
+          {telegramId, user->id, tokenCipher(session.body.getStr("token"), code), now,
+           sha256Hex(code)});
+  Json j = session.body;
+  j.obj["status"] = Json("confirmed");
+  return Res::ok(j);
+}
+
+Res Store::botLoginStatus(const std::string& codeIn, int64_t now) {
+  auto lk = db_.lock();
+  now = at(now);
+  std::string code = trim(codeIn);
+  if (startsWith(code, "gosakino_")) code = code.substr(9);
+  auto row = db_.one("SELECT * FROM bot_login_codes WHERE code_hash=?", {sha256Hex(code)});
+  Json j = Json::object();
+  if (!row) {  // unknown code looks exactly like an expired one
+    j.obj["status"] = Json("expired");
+    return Res::ok(j);
+  }
+  if (colStr(*row, "status") == "pending") {
+    j.obj["status"] = Json(colInt(*row, "expires_at") < now ? "expired" : "pending");
+    return Res::ok(j);
+  }
+  // Confirmed: token is handed out exactly once, and only inside the TTL.
+  bool delivered = colInt(*row, "token_delivered") != 0;
+  if (!delivered && colInt(*row, "expires_at") < now) {
+    db_.run("UPDATE bot_login_codes SET token_cipher='' WHERE code_hash=?",
+            {sha256Hex(code)});
+    j.obj["status"] = Json("expired");
+    return Res::ok(j);
+  }
+  j.obj["status"] = Json("confirmed");
+  if (auto user = userById(colInt(*row, "user_id"))) j.obj["user"] = userJson(*user);
+  if (!delivered) {
+    j.obj["token"] = Json(tokenDecipher(colStr(*row, "token_cipher"), code));
+    db_.run("UPDATE bot_login_codes SET token_delivered=1,token_cipher=''"
+            " WHERE code_hash=?",
+            {sha256Hex(code)});
+  }
+  return Res::ok(j);
 }
 
 // ---------------- smart brain (rules+statistics, no LLM) ----------------

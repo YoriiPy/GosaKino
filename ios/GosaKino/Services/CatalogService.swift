@@ -3,21 +3,19 @@ import Combine
 
 /// Catalog loading. If a catalog URL is set in settings, fetch JSON from our
 /// server (SQLite catalog; streamUrl points at the server proxy of the
-/// Telegram file). Empty URL or network failure -> built-in demo catalog,
-/// the app is never empty. Same contract as Android.
+/// Telegram file). No demo catalog: empty URL / failure = empty catalog,
+/// series are added through the bot. Same contract as Android TV.
 @MainActor
 final class CatalogService: ObservableObject {
-    @Published var series: [Series] = DemoCatalog.series
-    @Published var isDemo: Bool = true
-    @Published var isLoading: Bool = false
+    @Published var series: [Series] = []
+        @Published var isLoading: Bool = false
     @Published var errorText: String?
     @Published var lastLoadedAt: Date?
 
     func load(catalogURL: String) async {
         let trimmed = catalogURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let url = URL(string: trimmed) else {
-            series = DemoCatalog.series
-            isDemo = true
+            series = []
             errorText = nil
             return
         }
@@ -33,18 +31,12 @@ final class CatalogService: ObservableObject {
                               userInfo: [NSLocalizedDescriptionKey: "Сервер ответил \(http.statusCode)"])
             }
             let decoded = try JSONDecoder().decode(CatalogResponse.self, from: data)
-            guard !decoded.series.isEmpty else {
-                throw NSError(domain: "GosaKino", code: -1,
-                              userInfo: [NSLocalizedDescriptionKey: "Каталог на сервере пуст"])
-            }
             series = decoded.series
-            isDemo = false
             errorText = nil
             lastLoadedAt = Date()
         } catch {
             // Keep whatever we already show; surface the error honestly.
-            errorText = "Каталог не загрузился: \(error.localizedDescription). Показан \(isDemo ? "демо-каталог" : "предыдущий каталог")."
-            if series.isEmpty { series = DemoCatalog.series; isDemo = true }
+            errorText = "Каталог не загрузился: \(error.localizedDescription)."
         }
     }
 

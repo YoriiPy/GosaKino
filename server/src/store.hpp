@@ -50,6 +50,7 @@ class Store {
   static constexpr int64_t kSessionTtlSec = 30LL * 24 * 3600;
   static constexpr double kWatchedThreshold = 0.90;          // 90% = просмотрено
   static constexpr int kProgressIntervalSec = 10;            // клиент шлёт каждые 10 с
+  static constexpr int64_t kBotLoginTtlSec = 600;            // код входа через бота: 10 минут
 
   // adminTelegramId: Telegram user id allowed to upload episodes via the bot
   // (env SERII_TELEGRAM_ADMIN_ID). 0 = not configured: then only the linked
@@ -144,6 +145,35 @@ class Store {
   // inside in.text/caption) + "Title S01E01" text -> url variant in catalog.
   Res ingestTelegramLink(const Json& in, int64_t now = 0);
 
+  // ---- 50 GB ingest conveyor (owner only) ----
+  // One active task at a time; qualities strictly in order
+  // 240,360,480,720,1080,1440,2160 (never in parallel): the worker downloads
+  // one quality, publishes it (conveyorComplete -> telegram variant), deletes
+  // the local file, then takes the next quality of the same task. On
+  // disk_full the partial file is deleted by the worker, the task goes back
+  // to paused/queued, already published qualities stay published, and the
+  // resume continues from the first unpublished quality.
+  Res conveyorEnqueue(const User& actor, const Json& in, int64_t now = 0);
+  Res conveyorList(const User& actor);
+  // Claim the oldest queued/paused task (status=downloading). If a task is
+  // already downloading, returns it with claimed=false: never a second one.
+  Res conveyorNext(const User& actor, int64_t now = 0);
+  // {task_id, telegram_file_id, quality} -> publish variant, mark quality
+  // done, advance current_quality (or status=done when none are left).
+  Res conveyorComplete(const User& actor, const Json& in, int64_t now = 0);
+  // {task_id, reason: disk_full|error, downloaded_percent}: disk_full ->
+  // partial_deleted=true, status=paused, done qualities untouched.
+  Res conveyorFail(const User& actor, const Json& in, int64_t now = 0);
+
+  // ---- login via the bot (TV QR encodes the same deep_link) ----
+  // start is public; confirm is called by the trusted bot backend with the
+  // real Telegram sender id and only passes for the admin Telegram id
+  // (isTelegramAdmin) or the linked owner. Code is stored hashed, TTL 10 min.
+  Res botLoginStart(const Json& in = Json::object(), int64_t now = 0);
+  Res botLoginConfirm(const Json& in, int64_t now = 0);
+  // pending | confirmed (token exactly once) | expired
+  Res botLoginStatus(const std::string& code, int64_t now = 0);
+
   // GosaKino shared with the video bot (same SQLite file): schedule written
   // by the bot admin / here is read by both; catalog file_ids in cinema_items.
   Res scheduleList(int64_t now = 0);
@@ -181,6 +211,9 @@ class Store {
   void addHistory(int64_t userId, int64_t episodeId, int64_t variantId, int64_t now);
   Res createUserInternal(const std::string& username, const std::string& password,
                          const std::string& displayName, const std::string& role, int64_t now);
+  // Session row + raw token (hashed in DB), honouring the 3-device cap.
+  Res createSession(const User& user, const std::string& deviceId,
+                    const std::string& deviceName, int64_t now);
 };
 
 }  // namespace serii

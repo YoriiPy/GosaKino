@@ -12,6 +12,11 @@ struct ServerConfig {
   int port = 8090;
   std::string bindAddr = "0.0.0.0";
   std::string bootstrapToken;  // optional, from env; required for first owner if set
+  // Optional shared secret for the bot backend calling bot-login/confirm
+  // (env SERII_BOT_LOGIN_SECRET). telegram_id in that request is only as
+  // trustworthy as the caller: set this (header X-Bot-Secret) whenever the
+  // server is reachable by anyone but the bot, or keep confirm internal.
+  std::string botLoginSecret;
 };
 
 class HttpServer {

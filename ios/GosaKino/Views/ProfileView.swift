@@ -22,6 +22,14 @@ struct ProfileView: View {
                     downloadsCard
                     if store.isAdmin { adminLink }
                     settingsLink
+                    Button(role: .destructive) { store.logout() } label: {
+                        Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .glassPill()
+                    }
+                    .buttonStyle(.plain)
                     Text("GosaKino · твой личный кинотеатр")
                         .font(.caption).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
@@ -64,6 +72,10 @@ struct ProfileView: View {
     }
 
     private var profileSubtitle: String {
+        if let email = store.currentAccount?.email {
+            let role = store.currentAccount?.roleTitle ?? "зритель"
+            return "\(role) · \(email)"
+        }
         let role = store.currentAccount?.roleTitle ?? "зритель"
         let watching = store.count(withStatus: .watching)
         if watching > 0 { return "\(role) · смотрит сейчас: \(watching) сериал(а)" }
