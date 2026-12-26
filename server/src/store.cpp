@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS gk_file_cache(source_key TEXT NOT NULL,
 -- being downloaded now and stays in pending until published.
 CREATE TABLE IF NOT EXISTS ingest_queue(
   id INTEGER PRIMARY KEY,
-  episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+  episode_id INTEGER NOT NULL DEFAULT 0,
   title TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL,
   qualities TEXT NOT NULL, pending_qualities TEXT NOT NULL,
   done_qualities TEXT NOT NULL DEFAULT '',
@@ -442,6 +442,61 @@ Json Store::episodeJson(const Row& r) {
   j.obj["duration_sec"] = Json(colInt(r, "duration_sec"));
   j.obj["air_date"] = Json(colStr(r, "air_date"));
   return j;
+}
+
+
+Json Store::catalogJson(const std::string& baseUrl, const std::string& secret) {
+  auto lk = db_.lock();
+  Json series = Json::array();
+  for (auto& r : db_.query("SELECT * FROM shows ORDER BY id DESC")) {
+    Json j = Json::object();
+    j.obj["id"] = Json(std::to_string(colInt(r, "id")));
+    j.obj["title"] = Json(colStr(r, "title"));
+    if (!colStr(r, "original_title").empty())
+      j.obj["originalTitle"] = Json(colStr(r, "original_title"));
+    j.obj["description"] = Json(colStr(r, "description"));
+    j.obj["year"] = Json(colInt(r, "year"));
+    j.obj["rating"] = Json(colNum(r, "rating"));
+    j.obj["genres"] = genresJson(r);
+    if (!colStr(r, "poster_url").empty()) j.obj["posterUrl"] = Json(colStr(r, "poster_url"));
+    if (!colStr(r, "backdrop_url").empty()) j.obj["backdropUrl"] = Json(colStr(r, "backdrop_url"));
+    j.obj["isNew"] = Json(true);
+    if (!colStr(r, "status").empty()) j.obj["status"] = Json(colStr(r, "status"));
+    Json seasons = Json::array();
+    for (auto& sr : db_.query("SELECT * FROM seasons WHERE show_id=? ORDER BY season_number",
+                              {colInt(r, "id")})) {
+      Json sj = Json::object();
+      sj.obj["number"] = Json(colInt(sr, "season_number"));
+      if (!colStr(sr, "title").empty()) sj.obj["title"] = Json(colStr(sr, "title"));
+      Json eps = Json::array();
+      for (auto& er : db_.query("SELECT * FROM episodes WHERE season_id=? ORDER BY episode_number",
+                                {colInt(sr, "id")})) {
+        auto vr = db_.one("SELECT * FROM variants WHERE episode_id=? "
+                          "ORDER BY is_reserve, CAST(quality AS INTEGER) DESC LIMIT 1",
+                          {colInt(er, "id")});
+        if (!vr) continue;  // no playable variant yet: do not show a dead episode
+        int64_t vid = colInt(*vr, "id");
+        std::string sig = sha256Hex(secret + ":" + std::to_string(vid)).substr(0, 32);
+        std::string url = baseUrl + "/api/v1/stream/" + std::to_string(vid) + "?sig=" + sig;
+        Json ej = Json::object();
+        ej.obj["id"] = Json(std::to_string(colInt(er, "id")));
+        ej.obj["number"] = Json(colInt(er, "episode_number"));
+        ej.obj["title"] = Json(colStr(er, "title"));
+        ej.obj["durationMin"] = Json(colInt(er, "duration_sec") / 60);
+        ej.obj["streamUrl"] = Json(url);
+        ej.obj["downloadUrl"] = Json(url);
+        ej.obj["quality"] = Json(colStr(*vr, "quality"));
+        eps.arr.push_back(ej);
+      }
+      if (!eps.arr.empty()) { sj.obj["episodes"] = eps; seasons.arr.push_back(sj); }
+    }
+    if (seasons.arr.empty()) continue;
+    j.obj["seasons"] = seasons;
+    series.arr.push_back(j);
+  }
+  Json root = Json::object();
+  root.obj["series"] = series;
+  return root;
 }
 
 Res Store::listShows(const std::string& search) {

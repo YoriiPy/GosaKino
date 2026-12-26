@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <thread>
+#include <sys/stat.h>
+#include <fcntl.h>
 
 #include "net.hpp"
 
@@ -176,6 +178,17 @@ void HttpServer::handleClient(int fd) {
     sendJson(fd, 200, j);
     return;
   }
+  // App catalog: the phone/TV apps have no server session (local accounts),
+  // so catalog.json is served by URL and stream URLs inside are signed
+  // with the bot-login secret (per-variant sig, checked below).
+  if (req.method == "GET" && (req.path == "/catalog.json" ||
+                     req.path == "/api/v1/catalog.json")) {
+    std::string proto = req.header("x-forwarded-proto");
+    std::string base = (proto.empty() ? "http" : proto) + "://" + req.header("host") +
+                       (proto.empty() ? "" : "/gosakino");
+    sendJson(fd, 200, store_.catalogJson(base, cfg_.botLoginSecret));
+    return;
+  }
   if (seg.size() < 2 || seg[0] != "api" || seg[1] != "v1") {
     sendRes(fd, Res::err(404, "not_found", "API base is /api/v1"));
     return;
@@ -240,7 +253,17 @@ void HttpServer::handleClient(int fd) {
 
   // ---- everything below needs a session ----
   auto user = store_.auth(bearer());
-  if (!user) { sendRes(fd, Res::err(401, "unauthorized")); return; }
+  // Signed stream URL from catalog.json plays without a session.
+  bool signedStream = false;
+  if (!user && p.size() == 2 && p[0] == "stream" && m == "GET") {
+    int64_t vid = 0;
+    auto it = req.query.find("sig");
+    if (parseId(p[1], vid) && it != req.query.end() && !cfg_.botLoginSecret.empty())
+      signedStream = constTimeEq(
+          it->second,
+          sha256Hex(cfg_.botLoginSecret + ":" + std::to_string(vid)).substr(0, 32));
+  }
+  if (!user && !signedStream) { sendRes(fd, Res::err(401, "unauthorized")); return; }
   int64_t id = 0, id2 = 0;
 
   if (p.size() == 2 && p[0] == "auth" && p[1] == "logout" && m == "POST") {
@@ -422,6 +445,52 @@ void HttpServer::handleClient(int fd) {
         url = *resolved;  // contains bot token: never logged, never sent to client
       } else url = v.sourceUrl;
       std::string error;
+      if (url.rfind("file://", 0) == 0) {
+        // Local Bot API file on disk: serve range requests directly.
+        std::string path = url.substr(7);
+        int f = open(path.c_str(), O_RDONLY);
+        if (f < 0) return false;
+        struct stat st {};
+        if (fstat(f, &st) != 0) { close(f); return false; }
+        int64_t total = st.st_size, from = 0, to = total - 1;
+        bool partial = false;
+        if (range.rfind("bytes=", 0) == 0) {
+          std::string spec = range.substr(6);
+          auto dash = spec.find('-');
+          try {
+            if (dash != std::string::npos) {
+              if (dash > 0) from = std::stoll(spec.substr(0, dash));
+              if (dash + 1 < spec.size()) to = std::stoll(spec.substr(dash + 1));
+              partial = true;
+            }
+          } catch (...) {}
+        }
+        if (from < 0) from = 0;
+        if (to >= total) to = total - 1;
+        if (from > to) { close(f); return false; }
+        std::string head = std::string("HTTP/1.1 ") + (partial ? "206" : "200") +
+            (partial ? " Partial Content\r\n" : " OK\r\n") +
+            "Content-Type: " + v.mime + "\r\nContent-Length: " +
+            std::to_string(to - from + 1) + "\r\n" +
+            (partial ? "Content-Range: bytes " + std::to_string(from) + "-" +
+                           std::to_string(to) + "/" + std::to_string(total) + "\r\n"
+                     : "") +
+            "Accept-Ranges: bytes\r\nConnection: close\r\n\r\n";
+        headSent = sendAll(fd, head);
+        bool okFile = headSent;
+        if (okFile && lseek(f, from, SEEK_SET) >= 0) {
+          char buf[65536];
+          int64_t left = to - from + 1;
+          while (left > 0) {
+            ssize_t n = read(f, buf, (size_t)std::min<int64_t>(left, sizeof(buf)));
+            if (n <= 0) { okFile = false; break; }
+            if (!sendAll(fd, buf, (size_t)n)) { okFile = false; break; }
+            left -= n;
+          }
+        } else okFile = false;
+        close(f);
+        return okFile;
+      }
       bool ok = streamUrl(
           url, range,
           [&](const UpstreamHead& head) {

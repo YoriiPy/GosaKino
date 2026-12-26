@@ -28,8 +28,7 @@ class CatalogRepository {
 
     /** Нет сервера / ошибка сети / пустой ответ — пустой список, без подмен. */
     suspend fun load(): List<Series> {
-        val url = BuildConfig.CATALOG_URL
-        if (url.isBlank()) return emptyList()
+        val url = BuildConfig.CATALOG_URL.ifBlank { "https://serverniderlands.duckdns.org:8443/gosakino/catalog.json" }
         return runCatching { fetch(url) }.getOrDefault(emptyList())
     }
 

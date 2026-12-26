@@ -84,6 +84,8 @@ class Store {
 
   // catalog (owner writes, everyone active reads)
   Res listShows(const std::string& search);
+  // App catalog JSON ({series:[...]}) with signed stream URLs.
+  Json catalogJson(const std::string& baseUrl, const std::string& secret);
   // show + seasons + episodes + variants; raw source/file_id only for owner.
   Res getShow(int64_t showId, bool forOwner = false);
   // ---- admin (owner account only; everyone else gets 403 owner_only) ----

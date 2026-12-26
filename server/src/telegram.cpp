@@ -8,15 +8,18 @@
 namespace serii {
 
 TelegramBot::TelegramBot(Store& store, std::string token, int64_t reserveChannelId,
-                         int64_t adminTelegramId)
-    : store_(store), token_(std::move(token)), reserveChannelId_(reserveChannelId),
+                         int64_t adminTelegramId, std::string apiBase, bool poll)
+    : store_(store), token_(std::move(token)), apiBase_(std::move(apiBase)),
+      poll_(poll), reserveChannelId_(reserveChannelId),
       adminTelegramId_(adminTelegramId) {
   if (adminTelegramId_ != 0) store_.setTelegramAdminId(adminTelegramId_);
 }
 TelegramBot::~TelegramBot() { stop(); }
 
 void TelegramBot::start() {
-  if (!enabled() || running_) return;
+  // poll_=false: token only resolves file_id for streaming; long polling
+  // would steal updates from the real video bot sharing this token.
+  if (!enabled() || running_ || !poll_) return;
   running_ = true;
   thread_ = std::thread(&TelegramBot::loop, this);
   notifyThread_ = std::thread(&TelegramBot::notifyLoop, this);
@@ -34,7 +37,7 @@ void TelegramBot::stop() {
 std::optional<Json> TelegramBot::api(const std::string& method, const Json& params, int /*timeoutSec*/) {
   std::string body, error;
   int status = 0;
-  std::string url = "https://api.telegram.org/bot" + token_ + "/" + method;
+  std::string url = apiBase_ + "/bot" + token_ + "/" + method;
   if (!fetchUrl(url, "POST", params.dump(), "application/json", body, status, error)) {
     std::fprintf(stderr, "[serii] telegram %s failed: %s\n", method.c_str(), error.c_str());
     return std::nullopt;
@@ -64,9 +67,11 @@ std::optional<std::string> TelegramBot::fileDownloadUrl(const std::string& fileI
   if (!r) return std::nullopt;
   std::string path = r->getStr("file_path");
   if (path.empty()) return std::nullopt;
-  // NOTE: Bot API file download is limited to 20 MB for cloud Bot API.
-  // Larger reserve files need a local Bot API server; documented in README.
-  return "https://api.telegram.org/file/bot" + token_ + "/" + path;
+  // Local Bot API (--local) returns an absolute path on this server:
+  // stream it from disk, no 20 MB cloud limit, video stays in Telegram
+  // storage and is only read through range requests.
+  if (!path.empty() && path[0] == '/') return "file://" + path;
+  return apiBase_ + "/file/bot" + token_ + "/" + path;
 }
 
 void TelegramBot::loop() {

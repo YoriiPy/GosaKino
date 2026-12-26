@@ -19,7 +19,9 @@ namespace serii {
 class TelegramBot {
  public:
   TelegramBot(Store& store, std::string token, int64_t reserveChannelId,
-              int64_t adminTelegramId = 0);
+              int64_t adminTelegramId = 0,
+              std::string apiBase = "https://api.telegram.org",
+              bool poll = true);
   ~TelegramBot();
   bool enabled() const { return !token_.empty(); }
   void start();
@@ -31,6 +33,8 @@ class TelegramBot {
  private:
   Store& store_;
   std::string token_;
+  std::string apiBase_;
+  bool poll_;
   int64_t reserveChannelId_;
   int64_t adminTelegramId_;
   std::atomic<bool> running_{false};

@@ -44,13 +44,17 @@ final class Store: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        catalogURL = d.string(forKey: "catalogURL") ?? ""
+        // Default: our server catalog, so published series show up without
+        // manual setup. A manually entered address still wins.
+        let savedCatalog = d.string(forKey: "catalogURL") ?? ""
+        catalogURL = savedCatalog.isEmpty ? "https://serverniderlands.duckdns.org:8443/gosakino/catalog.json" : savedCatalog
         botEndpoint = d.string(forKey: "botEndpoint") ?? ""
         botUsername = d.string(forKey: "botUsername") ?? ""
         notificationsEnabled = d.object(forKey: "notificationsEnabled") as? Bool ?? true
         let speed = d.double(forKey: "defaultSpeed")
         defaultSpeed = speed > 0 ? speed : 1.0
-        adminServerURL = d.string(forKey: "adminServerURL") ?? ""
+        let savedAdmin = d.string(forKey: "adminServerURL") ?? ""
+        adminServerURL = savedAdmin.isEmpty ? "https://serverniderlands.duckdns.org:8443/gosakino" : savedAdmin
         isLoggedIn = d.bool(forKey: "isLoggedIn")
         load()
         if accounts.isEmpty {

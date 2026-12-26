@@ -58,7 +58,10 @@ int main(int argc, char** argv) {
     serii::Store store(dbPath, tzOffsetMin, adminTelegramId);
     serii::TelegramBot bot(store, envOr("SERII_TELEGRAM_BOT_TOKEN", ""),
                            envInt64("SERII_TELEGRAM_RESERVE_CHANNEL_ID", 0),
-                           adminTelegramId);
+                           adminTelegramId,
+                           envOr("SERII_TELEGRAM_API_BASE",
+                                 "https://api.telegram.org"),
+                           envOr("SERII_TELEGRAM_POLL", "1") == "1");
     serii::ServerConfig cfg;
     cfg.port = envInt("SERII_PORT", 8090);
     cfg.bindAddr = envOr("SERII_BIND", "0.0.0.0");
