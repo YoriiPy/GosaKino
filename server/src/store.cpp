@@ -486,6 +486,22 @@ Json Store::catalogJson(const std::string& baseUrl, const std::string& secret) {
         ej.obj["streamUrl"] = Json(url);
         ej.obj["downloadUrl"] = Json(url);
         ej.obj["quality"] = Json(colStr(*vr, "quality"));
+        // All ready qualities with their own signed URLs: the player menu
+        // must offer only what is actually published, never a fake ladder.
+        Json qualities = Json::array();
+        for (auto& qr : db_.query("SELECT * FROM variants WHERE episode_id=? "
+                                  "ORDER BY is_reserve, CAST(quality AS INTEGER) DESC",
+                                  {colInt(er, "id")})) {
+          int64_t qvid = colInt(qr, "id");
+          std::string qsig = sha256Hex(secret + ":" + std::to_string(qvid)).substr(0, 32);
+          std::string qurl = baseUrl + "/api/v1/stream/" + std::to_string(qvid) + "?sig=" + qsig;
+          Json qj = Json::object();
+          qj.obj["quality"] = Json(colStr(qr, "quality"));
+          qj.obj["streamUrl"] = Json(qurl);
+          qj.obj["downloadUrl"] = Json(qurl);
+          qualities.arr.push_back(qj);
+        }
+        ej.obj["qualities"] = qualities;
         eps.arr.push_back(ej);
       }
       if (!eps.arr.empty()) { sj.obj["episodes"] = eps; seasons.arr.push_back(sj); }

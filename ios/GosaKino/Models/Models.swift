@@ -135,6 +135,14 @@ struct Season: Identifiable, Codable, Hashable {
     }
 }
 
+struct EpisodeQuality: Codable, Hashable, Identifiable {
+    var quality: String
+    var streamUrl: String
+    var downloadUrl: String?
+    var id: String { quality + "|" + streamUrl }
+    var stream: URL? { URL(string: streamUrl) }
+}
+
 struct Episode: Identifiable, Codable, Hashable {
     var id: String
     var seasonNumber: Int = 0
@@ -148,6 +156,10 @@ struct Episode: Identifiable, Codable, Hashable {
     var downloadUrl: String?
     var subtitleUrl: String?
     var thumbnailUrl: String?
+    /// Real published quality of streamUrl (e.g. "480p"), from catalog.
+    var quality: String?
+    /// Every ready quality with its own URL; menu offers only these.
+    var qualities: [EpisodeQuality]?
     /// ISO-8601 release date of this episode (optional).
     var releaseDate: String?
     var release: Date? { CatalogDate.parse(releaseDate) }
@@ -156,11 +168,19 @@ struct Episode: Identifiable, Codable, Hashable {
     var stream: URL? { URL(string: streamUrl) }
     var download: URL? { URL(string: downloadUrl ?? streamUrl) }
     var isHLS: Bool { streamUrl.lowercased().contains(".m3u8") }
+    var readyQualities: [EpisodeQuality] {
+        if let qualities, !qualities.isEmpty { return qualities }
+        if let quality, !quality.isEmpty {
+            return [EpisodeQuality(quality: quality, streamUrl: streamUrl,
+                                   downloadUrl: downloadUrl)]
+        }
+        return []
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, season, seasonNumber, number, title, description
         case durationMin, streamUrl, downloadUrl, subtitleUrl, thumbnailUrl
-        case releaseDate
+        case quality, qualities, releaseDate
     }
     init(id: String, seasonNumber: Int = 0, number: Int, title: String,
          description: String? = nil, durationMin: Int = 0, streamUrl: String,
@@ -185,6 +205,8 @@ struct Episode: Identifiable, Codable, Hashable {
         downloadUrl = try c.decodeIfPresent(String.self, forKey: .downloadUrl)
         subtitleUrl = try c.decodeIfPresent(String.self, forKey: .subtitleUrl)
         thumbnailUrl = try c.decodeIfPresent(String.self, forKey: .thumbnailUrl)
+        quality = try c.decodeIfPresent(String.self, forKey: .quality)
+        qualities = try c.decodeIfPresent([EpisodeQuality].self, forKey: .qualities)
         releaseDate = try c.decodeIfPresent(String.self, forKey: .releaseDate)
     }
     func encode(to encoder: Encoder) throws {
@@ -197,6 +219,8 @@ struct Episode: Identifiable, Codable, Hashable {
         try c.encodeIfPresent(downloadUrl, forKey: .downloadUrl)
         try c.encodeIfPresent(subtitleUrl, forKey: .subtitleUrl)
         try c.encodeIfPresent(thumbnailUrl, forKey: .thumbnailUrl)
+        try c.encodeIfPresent(quality, forKey: .quality)
+        try c.encodeIfPresent(qualities, forKey: .qualities)
         try c.encodeIfPresent(releaseDate, forKey: .releaseDate)
     }
 }

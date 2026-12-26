@@ -123,7 +123,7 @@ struct PlayerLayerView: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerUIView {
         let view = PlayerUIView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.videoGravity = .resizeAspectFill // 16:9 на весь экран, без огромных полос
         view.backgroundColor = .black
         DispatchQueue.main.async { onLayerReady(view.playerLayer) }
         return view
@@ -218,7 +218,7 @@ final class PlayerModel: ObservableObject {
         Task {
             if let group = try? await asset.loadMediaSelectionGroup(for: .audible) {
                 audibleGroup = group
-                audioNames = group.options.map(\.displayName)
+                audioNames = group.options.enumerated().map { Self.trackName($0.element.displayName, fallback: "Озвучка \($0.offset + 1)") }
                 if let selected = item?.selectedMediaOption(in: group),
                    let idx = group.options.firstIndex(of: selected) {
                     selectedAudio = idx
@@ -226,9 +226,15 @@ final class PlayerModel: ObservableObject {
             }
             if let group = try? await asset.loadMediaSelectionGroup(for: .legible) {
                 legibleGroup = group
-                subtitleNames = group.options.map(\.displayName)
+                subtitleNames = group.options.enumerated().map { Self.trackName($0.element.displayName, fallback: "Субтитры \($0.offset + 1)") }
             }
         }
+    }
+
+    static func trackName(_ raw: String, fallback: String) -> String {
+        let name = raw.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty || name.lowercased().contains("unknown") { return fallback }
+        return name
     }
 
     private func loadExternalSubtitles(url: URL) async {
@@ -350,6 +356,7 @@ struct PlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var openPanel: PlayerPanel?
     @State private var pickedSeason: Int?
+    @State private var selectedQuality: EpisodeQuality?
 
     enum PlayerPanel { case speed, audio, subtitles, quality, episodes }
 
@@ -413,15 +420,17 @@ struct PlayerView: View {
         }
     }
 
-    private func start(episode newEpisode: Episode, localURL: URL?) {
+    private func start(episode newEpisode: Episode, localURL: URL?,
+                       quality: EpisodeQuality? = nil, resumeOverride: Double? = nil) {
         episode = newEpisode
+        selectedQuality = quality ?? newEpisode.readyQualities.first
         guard let url = localURL ?? downloads.localURL(for: newEpisode.id)
-                ?? newEpisode.stream else {
+                ?? quality?.stream ?? newEpisode.stream else {
             model.errorText = "У серии нет ссылки на поток."
             return
         }
         let resume = store.progressFor(episodeID: newEpisode.id)
-        let resumeSec = (resume?.isFinished == true) ? 0 : (resume?.positionSec ?? 0)
+        let resumeSec = resumeOverride ?? ((resume?.isFinished == true) ? 0 : (resume?.positionSec ?? 0))
         let storeRef = store
         let seriesID = series.id
         model.onSaveProgress = { ep, pos, dur in
@@ -492,12 +501,11 @@ struct PlayerView: View {
 
             Spacer()
 
-            GlassEffectContainer(spacing: 26) {
-                HStack(spacing: 26) {
+            HStack(spacing: 38) {
                     Button { model.skip(-10) } label: {
                         Image(systemName: "gobackward.10")
                             .font(.title2).foregroundStyle(.white)
-                            .frame(width: 62, height: 62)
+                            .frame(width: 54, height: 54)
                             .glassCircle()
                     }
                     .buttonStyle(.plain)
@@ -505,7 +513,7 @@ struct PlayerView: View {
                         Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 34, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 84, height: 84)
+                            .frame(width: 72, height: 72)
                             .glassCircle(active: true)
                             .shadow(color: Theme.accent.opacity(0.55), radius: 18)
                     }
@@ -513,16 +521,21 @@ struct PlayerView: View {
                     Button { model.skip(10) } label: {
                         Image(systemName: "goforward.10")
                             .font(.title2).foregroundStyle(.white)
-                            .frame(width: 62, height: 62)
+                            .frame(width: 54, height: 54)
                             .glassCircle()
                     }
                     .buttonStyle(.plain)
-                }
             }
 
             Spacer()
 
-            if let openPanel { panelView(openPanel) }
+            if let openPanel {
+                panelView(openPanel)
+                    .padding(.vertical, 6)
+                    .background(Color.black.opacity(0.45),
+                                in: RoundedRectangle(cornerRadius: 18))
+                    .padding(.horizontal)
+            }
 
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
@@ -552,30 +565,27 @@ struct PlayerView: View {
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .glassPill()
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                  HStack(spacing: 10) {
+                HStack(spacing: 6) {
                     episodesMenu
                     speedMenu
                     audioMenu
                     subtitleMenu
                     qualityMenu
-                    Spacer()
                     if let next = nextEpisode {
                         Button {
                             model.saveProgress()
                             start(episode: next, localURL: nil)
                         } label: {
-                            Label("Следующая", systemImage: "forward.end.fill")
-                                .font(.subheadline.weight(.semibold))
+                            Label("След.", systemImage: "forward.end.fill")
+                                .font(.caption.weight(.semibold))
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 13).padding(.vertical, 8)
+                                .lineLimit(1).fixedSize()
+                                .padding(.horizontal, 10).padding(.vertical, 7)
                                 .glassPill(active: true)
                         }
                     }
-                  }
-                  .padding(.vertical, 2)
                 }
-                .font(.subheadline)
+                .font(.caption)
             }
             .padding(.horizontal)
             .padding(.bottom, 16)
@@ -596,7 +606,7 @@ struct PlayerView: View {
             Label(title, systemImage: icon)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .padding(.horizontal, 11).padding(.vertical, 7)
+                .padding(.horizontal, 9).padding(.vertical, 7)
                 .glassPill(active: openPanel == panel)
         }
         .buttonStyle(.plain)
@@ -613,13 +623,14 @@ struct PlayerView: View {
         panelButton(.subtitles, title: "Субтитры", icon: "captions.bubble")
     }
     private var qualityMenu: some View {
-        panelButton(.quality, title: model.quality.rawValue,
+        panelButton(.quality,
+                    title: selectedQuality?.quality ?? episode.quality ?? "Качество",
                     icon: "slider.horizontal.3")
     }
 
     private var episodesMenu: some View {
         panelButton(.episodes,
-                    title: "Сезон \(episode.seasonNumber) · Серия \(episode.number)",
+                    title: "S\(episode.seasonNumber) · E\(episode.number)",
                     icon: "list.bullet.rectangle")
     }
 
@@ -715,15 +726,18 @@ struct PlayerView: View {
                         panelNote("Субтитров в потоке нет")
                     }
                 case .quality:
-                    ForEach(VideoQuality.allCases) { quality in
-                        choice(quality.rawValue,
-                               selected: model.quality == quality) {
-                            model.setQuality(quality)
-                            togglePanel(.quality)
+                    if episode.readyQualities.isEmpty {
+                        panelNote("Качество задано файлом")
+                    } else {
+                        ForEach(episode.readyQualities) { quality in
+                            choice(quality.quality,
+                                   selected: selectedQuality?.id == quality.id) {
+                                let pos = model.currentSec
+                                togglePanel(.quality)
+                                start(episode: episode, localURL: nil,
+                                      quality: quality, resumeOverride: pos)
+                            }
                         }
-                    }
-                    if !model.isHLS {
-                        panelNote("MP4: качество задано файлом")
                     }
                 }
             }

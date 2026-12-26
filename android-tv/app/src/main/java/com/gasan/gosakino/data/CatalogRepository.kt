@@ -69,6 +69,17 @@ class CatalogRepository {
                                     downloadUrl = e.optString("downloadUrl", e.getString("streamUrl")),
                                     subtitleUrl = e.optString("subtitleUrl").ifBlank { null },
                                     addedAtEpochDay = e.optLong("addedAtEpochDay", 0L),
+                                    quality = e.optString("quality").ifBlank { null },
+                                    qualities = buildList {
+                                        val qa = e.optJSONArray("qualities") ?: JSONArray()
+                                        for (q in 0 until qa.length()) {
+                                            val qo = qa.getJSONObject(q)
+                                            add(EpisodeQuality(
+                                                qo.optString("quality"),
+                                                qo.optString("streamUrl"),
+                                            ))
+                                        }
+                                    }.filter { it.quality.isNotBlank() && it.streamUrl.isNotBlank() },
                                 )
                             )
                         }

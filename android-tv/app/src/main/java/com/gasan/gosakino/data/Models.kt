@@ -4,6 +4,8 @@ package com.gasan.gosakino.data
 enum class TitleKind { SERIES, FILM }
 
 /** Одна серия. [streamUrl] — HLS/MP4 для плеера, [downloadUrl] — прямой файл для офлайна. */
+data class EpisodeQuality(val quality: String, val streamUrl: String)
+
 data class Episode(
     val id: String,
     val season: Int,
@@ -15,8 +17,12 @@ data class Episode(
     val subtitleUrl: String? = null,
     /** День выхода (epoch day) — для ленты «Новые серии». 0 = неизвестно. */
     val addedAtEpochDay: Long = 0L,
+    val quality: String? = null,
+    val qualities: List<EpisodeQuality> = emptyList(),
 ) {
     val label: String get() = "S${season} E$number"
+    val readyQualities: List<EpisodeQuality> get() =
+        qualities.ifEmpty { quality?.let { listOf(EpisodeQuality(it, streamUrl)) } ?: emptyList() }
 }
 
 data class Season(val number: Int, val episodes: List<Episode>)

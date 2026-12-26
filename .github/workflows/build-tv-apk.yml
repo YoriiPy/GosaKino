@@ -40,25 +40,25 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk GosaKino-TV-1.1.4.apk
-          ls -lh GosaKino-TV-1.1.4.apk
+          cp app/build/outputs/apk/debug/app-debug.apk GosaKino-TV-1.1.5.apk
+          ls -lh GosaKino-TV-1.1.5.apk
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GosaKino-TV-1.1.4-apk
-          path: android-tv/GosaKino-TV-1.1.4.apk
+          name: GosaKino-TV-1.1.5-apk
+          path: android-tv/GosaKino-TV-1.1.5.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish to release v1.1.4
+      - name: Publish to release v1.1.5
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.1.4 --repo "$GITHUB_REPOSITORY" \
-            --title "GosaKino 1.1.4" \
+          gh release create v1.1.5 --repo "$GITHUB_REPOSITORY" \
+            --title "GosaKino 1.1.5" \
             --notes "TV APK + unsigned IPA (LiveContainer/AltStore/SideStore). Server: see README." \
             || true
-          gh release upload v1.1.4 GosaKino-TV-1.1.4.apk \
+          gh release upload v1.1.5 GosaKino-TV-1.1.5.apk \
             --repo "$GITHUB_REPOSITORY" --clobber

@@ -138,11 +138,15 @@ fun TvPlayerScreen(
     var interactionTick by remember { mutableIntStateOf(0) }
     var nextCancelled by remember(episode.id) { mutableStateOf(false) }
     var countdown by remember(episode.id) { mutableIntStateOf(10) }
+    var selectedQuality by remember(episode.id) {
+        mutableStateOf(episode.readyQualities.firstOrNull())
+    }
+    var resumeMs by remember(episode.id) { mutableLongStateOf(startPositionMs) }
 
     val playFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
 
-    val player = remember(episode.id) {
+    val player = remember(episode.id, selectedQuality?.streamUrl) {
         // Серия буферизуется целиком, в том числе на паузе: большой буфер
         // по времени (10–30 мин) вместо лимита по байтам, плюс 10 мин
         // назад-буфера — перемотка в обе стороны идёт из памяти, без сети.
@@ -165,7 +169,7 @@ fun TvPlayerScreen(
             // кадра (обычно пара секунд), зато без скачков ожидания.
             setSeekParameters(SeekParameters.CLOSEST_SYNC)
             val item = MediaItem.Builder()
-                .setUri(Uri.parse(episode.streamUrl))
+                .setUri(Uri.parse(selectedQuality?.streamUrl ?: episode.streamUrl))
                 .setMediaId(episode.id)
                 .apply {
                     episode.subtitleUrl?.let { sub ->
@@ -184,7 +188,7 @@ fun TvPlayerScreen(
             setMediaItem(item)
             setPlaybackSpeed(initialSpeed)
             prepare()
-            if (startPositionMs > 5_000) seekTo(startPositionMs)
+            if (resumeMs > 5_000) seekTo(resumeMs)
             playWhenReady = true
         }
     }
@@ -328,8 +332,10 @@ fun TvPlayerScreen(
             .flatMap { group ->
                 (0 until group.length).map { i ->
                     val format = group.getTrackFormat(i)
-                    val label = listOfNotNull(format.label, format.language?.uppercase(), format.codecs)
-                        .joinToString(" · ").ifBlank { "Озвучка ${i + 1}" }
+                    val rawLabel = listOfNotNull(format.label, format.language?.uppercase(), format.codecs)
+                        .joinToString(" · ")
+                    val label = if (rawLabel.isBlank() || rawLabel.contains("unknown", true))
+                        "Озвучка ${i + 1}" else rawLabel
                     TrackOption(label, group, i)
                 }
             }
@@ -433,7 +439,7 @@ fun TvPlayerScreen(
                 PlayerView(ctx).apply {
                     this.player = player
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM // 16:9 на весь экран
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                 }
             },
@@ -556,28 +562,28 @@ fun TvPlayerScreen(
                         TvChip("+30 c", false, onClick = { seekBy(30_000); showControls() })
                         if (nextEpisode != null) {
                             TvChip(
-                                "След. серия ›",
+                                "След. ›",
                                 false,
                                 onClick = { onNextEpisode(nextEpisode) },
                             )
                         }
                         Spacer(Modifier.weight(1f))
-                        TvChip("Сезон ${episode.season} · Серия ${episode.number}", false, onClick = {
+                        TvChip("S${episode.season} · E${episode.number}", false, onClick = {
                             pickedSeason = episode.season
                             menu = PlayerMenu.SEASONS; showControls()
                         })
-                        TvChip("Скорость ${speed}x", false, onClick = {
+                        TvChip("${speed}x", false, onClick = {
                             menu = PlayerMenu.SPEED; showControls()
                         })
                         TvChip(
-                            if (subtitlesOn) "Субтитры: вкл" else "Субтитры: выкл",
+                            "Субтитры",
                             subtitlesOn,
                             onClick = { applySubtitles(!subtitlesOn); showControls() },
                         )
                         TvChip("Озвучка", false, onClick = {
                             menu = PlayerMenu.AUDIO; showControls()
                         })
-                        TvChip("Качество", false, onClick = {
+                        TvChip(selectedQuality?.quality ?: episode.quality ?: "Качество", false, onClick = {
                             menu = PlayerMenu.QUALITY; showControls()
                         })
                     }
@@ -610,24 +616,12 @@ fun TvPlayerScreen(
                 )
                 PlayerMenu.QUALITY -> Triple(
                     "Качество",
-                    listOf("Авто") + qualityHeights.map { "${it}p" },
+                    episode.readyQualities.map { it.quality }
+                        .ifEmpty { listOf("Качество задано файлом") },
                     { index: Int ->
-                        if (index == 0) {
-                            player.trackSelectionParameters =
-                                player.trackSelectionParameters.buildUpon()
-                                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                                    .build()
-                        } else {
-                            // Высота из лестницы = потолок: берём лучший трек
-                            // не выше неё (если все выше — самый низкий).
-                            val ceiling = qualityHeights.getOrNull(index - 1)
-                            if (ceiling != null) {
-                                val option = videoOptions
-                                    .filter { it.height in 1..ceiling }
-                                    .maxByOrNull { it.height }
-                                    ?: videoOptions.minByOrNull { it.height }
-                                option?.let { selectTrack(it) }
-                            }
+                        episode.readyQualities.getOrNull(index)?.let { quality ->
+                            resumeMs = player.currentPosition
+                            selectedQuality = quality
                         }
                     },
                 )
