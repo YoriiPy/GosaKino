@@ -781,6 +781,27 @@ int main() {
           "bot-login confirm expired code rejected");
     CHECK(store.botLoginStatus("deadbeefdeadbeef", t0).body.getStr("status") == "expired",
           "bot-login unknown code looks expired");
+    // App-local code (TV QR / phone button): never registered via start.
+    Json localForeign = Json::object();
+    localForeign.obj["code"] = Json("ABCD2345");
+    localForeign.obj["telegram_id"] = Json((int64_t)999999);
+    CHECK(store.botLoginConfirm(localForeign, t0).status == 403,
+          "bot-login local code stranger forbidden");
+    CHECK(store.botLoginStatus("ABCD2345", t0).body.getStr("status") == "expired",
+          "bot-login local code not stored after stranger");
+    Json localConfirm = Json::object();
+    localConfirm.obj["code"] = Json("gosakino_ABCD2345");
+    localConfirm.obj["telegram_id"] = Json((int64_t)777001);
+    localConfirm.obj["name"] = Json("Гасан");
+    Res localConfirmed = store.botLoginConfirm(localConfirm, t0);
+    CHECK(localConfirmed.status == 200 &&
+              !localConfirmed.body.getStr("token").empty(),
+          "bot-login admin confirms app-local QR code");
+    Res localStatus = store.botLoginStatus("ABCD2345", t0);
+    CHECK(localStatus.body.getStr("status") == "confirmed" &&
+              localStatus.body.getStr("token") ==
+                  localConfirmed.body.getStr("token"),
+          "bot-login app polls local code confirmed + token once");
   }
 
   std::remove(dbPath.c_str());

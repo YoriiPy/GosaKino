@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -81,7 +83,7 @@ import com.gasan.gosakino.ui.TvFocusable
 import com.gasan.gosakino.ui.TvLogic
 import kotlinx.coroutines.delay
 
-private enum class PlayerMenu { NONE, SPEED, AUDIO, QUALITY }
+private enum class PlayerMenu { NONE, SPEED, AUDIO, QUALITY, SEASONS, EPISODES }
 
 private data class TrackOption(
     val label: String,
@@ -131,6 +133,7 @@ fun TvPlayerScreen(
     var tracks by remember { mutableStateOf<Tracks?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(PlayerMenu.NONE) }
+    var pickedSeason by remember(episode.id) { mutableIntStateOf(episode.season) }
     var hint by remember { mutableStateOf<String?>(null) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var nextCancelled by remember(episode.id) { mutableStateOf(false) }
@@ -559,6 +562,10 @@ fun TvPlayerScreen(
                             )
                         }
                         Spacer(Modifier.weight(1f))
+                        TvChip("Сезон ${episode.season} · Серия ${episode.number}", false, onClick = {
+                            pickedSeason = episode.season
+                            menu = PlayerMenu.SEASONS; showControls()
+                        })
                         TvChip("Скорость ${speed}x", false, onClick = {
                             menu = PlayerMenu.SPEED; showControls()
                         })
@@ -624,6 +631,32 @@ fun TvPlayerScreen(
                         }
                     },
                 )
+                PlayerMenu.SEASONS -> Triple(
+                    "Сезон",
+                    series.seasons.sortedBy { it.number }
+                        .map { "Сезон ${it.number} · ${it.episodes.size} серий" },
+                    { index: Int ->
+                        series.seasons.sortedBy { it.number }.getOrNull(index)?.let {
+                            pickedSeason = it.number
+                            menu = PlayerMenu.EPISODES
+                        }
+                    },
+                )
+                PlayerMenu.EPISODES -> Triple(
+                    "Сезон $pickedSeason · серия",
+                    (series.seasons.firstOrNull { it.number == pickedSeason }
+                        ?.episodes.orEmpty().sortedBy { it.number })
+                        .map { ep ->
+                            (if (ep.id == episode.id) "▶ " else "") +
+                                "Серия ${ep.number}" +
+                                if (ep.title.isNotBlank()) " · ${ep.title}" else ""
+                        },
+                    { index: Int ->
+                        series.seasons.firstOrNull { it.number == pickedSeason }
+                            ?.episodes.orEmpty().sortedBy { it.number }
+                            .getOrNull(index)?.let { onNextEpisode(it) }
+                    },
+                )
                 PlayerMenu.NONE -> Triple("", emptyList(), { _: Int -> })
             }
             val (title, options, onSelect) = menuTriple
@@ -640,7 +673,8 @@ fun TvPlayerScreen(
                     glow = true,
                 ) {
                 Column(
-                    Modifier.padding(horizontal = 28.dp, vertical = 36.dp),
+                    Modifier.padding(horizontal = 28.dp, vertical = 36.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(title, style = MaterialTheme.typography.headlineMedium)
@@ -648,8 +682,9 @@ fun TvPlayerScreen(
                     options.forEachIndexed { index, label ->
                         TvFocusable(
                             onClick = {
+                                val wasSeasons = menu == PlayerMenu.SEASONS
                                 onSelect(index)
-                                menu = PlayerMenu.NONE
+                                if (!wasSeasons) menu = PlayerMenu.NONE
                                 showControls()
                             },
                             modifier = Modifier.fillMaxWidth(),

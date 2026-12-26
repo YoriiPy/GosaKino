@@ -349,8 +349,9 @@ struct PlayerView: View {
     @State private var scrubValue: Double = 0
     @State private var hideTask: Task<Void, Never>?
     @State private var openPanel: PlayerPanel?
+    @State private var pickedSeason: Int?
 
-    enum PlayerPanel { case speed, audio, subtitles, quality }
+    enum PlayerPanel { case speed, audio, subtitles, quality, episodes }
 
     init(series: Series, episode: Episode, localURL: URL?) {
         self.series = series
@@ -553,6 +554,7 @@ struct PlayerView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                   HStack(spacing: 10) {
+                    episodesMenu
                     speedMenu
                     audioMenu
                     subtitleMenu
@@ -615,11 +617,56 @@ struct PlayerView: View {
                     icon: "slider.horizontal.3")
     }
 
+    private var episodesMenu: some View {
+        panelButton(.episodes,
+                    title: "Сезон \(episode.seasonNumber) · Серия \(episode.number)",
+                    icon: "list.bullet.rectangle")
+    }
+
+    /// Выбор сезона и каждой серии отдельно прямо в плеере:
+    /// сверху сезоны, ниже серии выбранного сезона, тап — серия играет.
+    private var episodesPanel: some View {
+        let seasons = series.seasons.sorted { $0.number < $1.number }
+        let current = pickedSeason ?? episode.seasonNumber
+        let season = seasons.first { $0.number == current } ?? seasons.first
+        return VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(seasons) { item in
+                        choice(item.displayTitle,
+                               selected: item.number == season?.number) {
+                            pickedSeason = item.number
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach((season?.episodes ?? []).sorted { $0.number < $1.number }) { item in
+                        choice("Серия \(item.number)",
+                               selected: item.id == episode.id) {
+                            model.saveProgress()
+                            openPanel = nil
+                            start(episode: item, localURL: nil)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
     @ViewBuilder
     private func panelView(_ panel: PlayerPanel) -> some View {
+        if panel == .episodes {
+            episodesPanel
+        } else {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 switch panel {
+                case .episodes:
+                    EmptyView()
                 case .speed:
                     ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0],
                             id: \.self) { value in
@@ -682,6 +729,7 @@ struct PlayerView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 2)
+        }
         }
     }
 

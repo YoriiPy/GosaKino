@@ -1697,7 +1697,28 @@ Res Store::botLoginConfirm(const Json& in, int64_t now) {
   if (startsWith(code, "gosakino_")) code = code.substr(9);
   int64_t telegramId = in.getInt("telegram_id", in.getInt("telegram_user_id"));
   auto row = db_.one("SELECT * FROM bot_login_codes WHERE code_hash=?", {sha256Hex(code)});
-  if (!row) return Res::err(404, "login_code_not_found");
+  if (!row) {
+    // Apps (TV QR / phone button) generate the code locally and open
+    // t.me/VideoSoboyBot?start=gosakino_<code>: it was never registered
+    // via bot-login/start. The trusted bot confirming as admin registers
+    // it on the spot; a stranger still gets 403 and nothing is stored.
+    bool codeOk = code.size() >= 6 && code.size() <= 32;
+    for (char c : code)
+      if (!std::isalnum((unsigned char)c) && c != '-' && c != '_') codeOk = false;
+    if (!codeOk) return Res::err(404, "login_code_not_found");
+    auto linked0 = userByTelegram(telegramId);
+    bool allowed0 = telegramId != 0 &&
+                    (isTelegramAdmin(telegramId) || (linked0 && linked0->isOwner()));
+    if (!allowed0)
+      return Res::err(403, "admin_only",
+                      "bot login can be confirmed only by the GosaKino admin/owner");
+    db_.run("INSERT OR IGNORE INTO bot_login_codes(code_hash,device_id,"
+            "device_name,created_at,expires_at) VALUES(?,?,?,?,?)",
+            {sha256Hex(code), trim(in.getStr("device_id", "bot-login")),
+             in.getStr("device_name"), now, now + kBotLoginTtlSec});
+    row = db_.one("SELECT * FROM bot_login_codes WHERE code_hash=?", {sha256Hex(code)});
+    if (!row) return Res::err(404, "login_code_not_found");
+  }
   if (colInt(*row, "expires_at") < now) return Res::err(410, "login_code_expired");
   if (colStr(*row, "status") == "confirmed")
     return Res::err(409, "login_code_already_confirmed");
