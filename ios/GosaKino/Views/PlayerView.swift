@@ -601,7 +601,7 @@ struct PlayerView: View {
     }
 
     private var speedMenu: some View {
-        panelButton(.speed, title: "\(model.rate, specifier: "%.2g")×",
+        panelButton(.speed, title: String(format: "%.2g×", model.rate),
                     icon: "gauge.with.dots.needle.33percent")
     }
     private var audioMenu: some View {
@@ -623,7 +623,7 @@ struct PlayerView: View {
                 case .speed:
                     ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0],
                             id: \.self) { value in
-                        choice("\(value, specifier: "%.2g")×",
+                        choice(String(format: "%.2g×", value),
                                selected: model.rate == value) {
                             model.setRate(value)
                             store.defaultSpeed = value
